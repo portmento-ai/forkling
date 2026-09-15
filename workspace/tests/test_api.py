@@ -123,6 +123,48 @@ def test_auth_tenant_isolation_and_path_escape(client):
     assert http.put(base + "/file", headers=other, json={"path": "x", "content": "bad"}).status_code == 404
 
 
+def test_bridge_integration_state_machine(client):
+    http, _ = client
+    app_id = str(uuid4())
+    assert http.put(f"/apps/{app_id}", json={"name": "Integration app"}).status_code == 200
+
+    require_url = f"/bridge/apps/{app_id}/integrations/require"
+    assert http.post(require_url, json={"provider": "notion"}).json()["status"] == "connection_required"
+
+    from sqlalchemy import select
+    from workspace.models import IntegrationConnection, User, UserApp
+    import importlib
+    sessions = importlib.import_module("workspace.decorators.transactional").SessionLocal
+    with sessions() as db:
+        owner = db.scalar(select(User).where(User.uuid == http.headers["X-User-ID"]))
+        app_row = db.scalar(select(UserApp).where(UserApp.uuid == app_id))
+        assert owner and app_row
+        connection = IntegrationConnection(
+            name="My Notion",
+            user_id=owner.id,
+            provider="notion",
+            pipedream_account_id="pd-account-123",
+        )
+        db.add(connection)
+        db.flush()
+        connection_id = str(connection.uuid)
+        db.commit()
+
+    pending = http.post(require_url, json={"provider": "notion"}).json()
+    assert pending["status"] == "permission_required"
+    assert pending["connections"] == [{
+        "connection_id": connection_id,
+        "name": "My Notion",
+        "provider": "notion",
+    }]
+    granted = http.post(
+        f"/bridge/apps/{app_id}/integrations/notion/grants",
+        json={"connection_id": connection_id},
+    )
+    assert granted.json()["status"] == "ready"
+    assert http.post(require_url, json={"provider": "notion"}).json()["status"] == "ready"
+
+
 def test_body_limit():
     with TestClient(app) as http:
         response = http.put(f"/apps/{uuid4()}/file", content=b"x" * (8 * 1024 * 1024 + 1))

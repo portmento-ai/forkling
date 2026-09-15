@@ -8,9 +8,10 @@ data "aws_secretsmanager_secret" "mcp_config" {
 }
 
 locals {
-  name = "stage-web-vibe"
-  azs  = slice(data.aws_availability_zones.available.names, 0, 2)
-  tags = { Project = "web-vibe", Environment = "stage" }
+  name                = "stage-web-vibe"
+  azs                 = slice(data.aws_availability_zones.available.names, 0, 2)
+  tags                = { Project = "web-vibe", Environment = "stage" }
+  mcp_certificate_arn = "arn:aws:acm:ap-southeast-2:547279162771:certificate/a7c3a57e-668a-4009-8cd0-ccf8a9fa8620"
 }
 
 resource "aws_vpc" "main" {
@@ -54,6 +55,12 @@ resource "aws_security_group" "alb" {
     protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
+  ingress {
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
   egress {
     from_port   = 0
     to_port     = 0
@@ -65,6 +72,12 @@ resource "aws_security_group" "alb" {
 resource "aws_security_group" "tasks" {
   name   = "${local.name}-tasks"
   vpc_id = aws_vpc.main.id
+  ingress {
+    from_port = 8004
+    to_port   = 8004
+    protocol  = "tcp"
+    self      = true
+  }
   ingress {
     from_port       = 8001
     to_port         = 8001
@@ -228,7 +241,6 @@ resource "aws_service_discovery_service" "workspace" {
     }
     routing_policy = "MULTIVALUE"
   }
-  health_check_custom_config {}
 }
 
 resource "aws_iam_role" "execution" {
@@ -306,8 +318,32 @@ resource "aws_lb_listener" "http" {
     target_group_arn = aws_lb_target_group.nginx.arn
   }
 }
+resource "aws_lb_listener" "https" {
+  load_balancer_arn = aws_lb.main.arn
+  port              = 443
+  protocol          = "HTTPS"
+  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+  certificate_arn   = local.mcp_certificate_arn
+  default_action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.nginx.arn
+  }
+}
 resource "aws_lb_listener_rule" "mcp" {
   listener_arn = aws_lb_listener.http.arn
+  priority     = 10
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.mcp.arn
+  }
+  condition {
+    path_pattern {
+      values = ["/mcp", "/mcp/*", "/.well-known/*"]
+    }
+  }
+}
+resource "aws_lb_listener_rule" "mcp_https" {
+  listener_arn = aws_lb_listener.https.arn
   priority     = 10
   action {
     type             = "forward"

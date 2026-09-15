@@ -3,8 +3,6 @@ name: Deploy stage
 on:
   push:
     tags: ["*"]
-  workflow_dispatch:
-
 permissions:
   contents: read
   id-token: write
@@ -14,7 +12,7 @@ env:
   ECS_CLUSTER: stage-web-vibe
 
 jobs:
-  deploy:
+  build_and_push:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,7 +31,7 @@ jobs:
           aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
           echo "registry=$registry" >> "$GITHUB_OUTPUT"
 
-      - name: Build, push, and deploy services
+      - name: Build and push images
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
           IMAGE_TAG: ${{ github.ref_name }}
@@ -46,11 +44,10 @@ jobs:
             exit 1
           fi
 
-          deploy() {
+          build_and_push() {
             local service="$1"
             local dockerfile="$2"
             local image="${REGISTRY}/stage-web-vibe-${service}:${IMAGE_TAG}"
-            local task_definition="stage-web-vibe-${service}"
 
             # ECR tags are immutable. Workflow re-runs deploy the existing
             # image built for this Git tag instead of attempting to overwrite it.
@@ -62,6 +59,35 @@ jobs:
               docker build --file "$dockerfile" --tag "$image" .
               docker push "$image"
             fi
+          }
+
+          build_and_push workspace workspace/Dockerfile
+          build_and_push mcp mcp/Dockerfile
+          build_and_push nginx nginx/Dockerfile
+
+  deploy:
+    needs: build_and_push
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::547279162771:role/GitHubActionsRole
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Register task definitions and deploy services
+        env:
+          IMAGE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          account_id="$(aws sts get-caller-identity --query Account --output text)"
+          registry="${account_id}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+
+          deploy() {
+            local service="$1"
+            local image="${registry}/stage-web-vibe-${service}:${IMAGE_TAG}"
+            local task_definition="stage-web-vibe-${service}"
 
             aws ecs describe-task-definition --task-definition "$task_definition" --query taskDefinition > task-definition.json
             jq --arg image "$image" --arg service "$service" '
@@ -72,6 +98,6 @@ jobs:
             aws ecs update-service --cluster "$ECS_CLUSTER" --service "$service" --task-definition "$task_definition_arn" --desired-count 1 --force-new-deployment >/dev/null
           }
 
-          deploy workspace workspace/Dockerfile
-          deploy mcp mcp/Dockerfile
-          deploy nginx nginx/Dockerfile
+          deploy workspace
+          deploy mcp
+          deploy nginx

@@ -2,12 +2,7 @@ name: Deploy stage
 
 on:
   push:
-    branches: [main]
-    paths:
-      - "workspace/**"
-      - "mcp/**"
-      - "nginx/**"
-      - ".github/workflows/deploy-stage.yml"
+    tags: ["*"]
   workflow_dispatch:
 
 permissions:
@@ -41,9 +36,15 @@ jobs:
       - name: Build, push, and deploy services
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
-          IMAGE_TAG: ${{ github.sha }}
+          IMAGE_TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+
+          if [[ ! "$IMAGE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+            echo "Git tag '$IMAGE_TAG' cannot be used as a Docker image tag." >&2
+            echo "Use a Docker-compatible tag such as v0.1.0." >&2
+            exit 1
+          fi
 
           deploy() {
             local service="$1"
@@ -52,7 +53,7 @@ jobs:
             local task_definition="stage-web-vibe-${service}"
 
             # ECR tags are immutable. Workflow re-runs deploy the existing
-            # image built for this commit instead of attempting to overwrite it.
+            # image built for this Git tag instead of attempting to overwrite it.
             if aws ecr describe-images \
               --repository-name "stage-web-vibe-${service}" \
               --image-ids "imageTag=${IMAGE_TAG}" >/dev/null 2>&1; then

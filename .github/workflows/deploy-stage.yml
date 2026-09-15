@@ -51,8 +51,16 @@ jobs:
             local image="${REGISTRY}/stage-web-vibe-${service}:${IMAGE_TAG}"
             local task_definition="stage-web-vibe-${service}"
 
-            docker build --file "$dockerfile" --tag "$image" .
-            docker push "$image"
+            # ECR tags are immutable. Workflow re-runs deploy the existing
+            # image built for this commit instead of attempting to overwrite it.
+            if aws ecr describe-images \
+              --repository-name "stage-web-vibe-${service}" \
+              --image-ids "imageTag=${IMAGE_TAG}" >/dev/null 2>&1; then
+              echo "Reusing existing image: $image"
+            else
+              docker build --file "$dockerfile" --tag "$image" .
+              docker push "$image"
+            fi
 
             aws ecs describe-task-definition --task-definition "$task_definition" --query taskDefinition > task-definition.json
             jq --arg image "$image" --arg service "$service" '

@@ -1,5 +1,3 @@
-"""Translate the authenticated OpenID Connect identity into workspace authorization."""
-
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from mcp.server.auth.middleware.auth_context import get_access_token

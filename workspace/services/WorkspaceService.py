@@ -1,0 +1,236 @@
+import hashlib
+import json
+import logging
+import os
+import tarfile
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy import func, select, text
+from sqlalchemy.orm import Session
+
+from workspace.decorators.transactional import transactional
+from workspace.models.Build import Build
+from workspace.models.UserApp import UserApp
+from workspace.models.User import User
+from workspace.models.AppUserInstance import AppUserInstance
+from workspace.models.AppVersion import AppVersion
+from workspace.repositories.BuildRepository import BuildRepository
+from workspace.repositories.UserAppRepository import UserAppRepository
+from workspace.services.ArtifactService import ArtifactService
+from workspace.services.FileService import FileService
+from workspace.services.PublishedBuildStore import PublishedBuildStore
+
+
+logger = logging.getLogger(__name__)
+
+
+class WorkspaceService:
+    def __init__(self, config, runner):
+        self.config, self.runner = config, runner
+        self.root = config.root.resolve()
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o711)
+        self.private = self.root / ".staging"
+        self.private.mkdir(exist_ok=True, mode=0o700)
+        os.chmod(self.private, 0o700)
+        self.published_builds = PublishedBuildStore(config)
+
+    def _path(self, app_id):
+        path = self.root / str(UUID(str(app_id)))
+        if path.is_symlink():
+            raise HTTPException(400, "Unsafe user_app directory")
+        return path
+
+    def _app_json(self, user_app, db):
+        current_version = db.get(AppVersion, user_app.current_version) if user_app.current_version else None
+        current_revision = current_version.revision if current_version else None
+        return {"app_id": str(user_app.uuid), "created_at": user_app.created_at, "name": user_app.name,
+                "owner": str(db.get(User, user_app.owner).uuid),
+                "current_version": str(current_version.uuid) if current_version else None,
+                "current_revision": current_revision,
+                "live_url": self._live_url(user_app.uuid) if current_revision else None}
+
+    def _live_url(self, app_id) -> str:
+        return f"{self.config.public_base_url.rstrip('/')}/{app_id}/"
+
+    @staticmethod
+    def _build_json(build, app_id):
+        return {"build_id": str(build.uuid), "app_id": str(app_id), "revision": build.revision,
+                "status": build.status, "source_sha256": build.source_sha256,
+                "logs": build.logs, "error": build.error,
+                "created_at": build.created_at, "finished_at": build.finished_at}
+
+    @transactional
+    def create_user_app(self, user_id, app_id, name, db_session: Session = None):
+        name = name.strip()
+        if not name:
+            raise HTTPException(422, "App name must not be blank")
+        owner = db_session.scalar(select(User).where(User.uuid == user_id))
+        if owner is None:
+            owner = User(uuid=user_id, email=f"{user_id}@internal", name="API user")
+            db_session.add(owner)
+            db_session.flush()
+        # Serialize creation even before there is a user_app row to lock.
+        key = int.from_bytes(hashlib.sha256(str(app_id).encode()).digest()[:8], signed=True)
+        db_session.execute(text("select pg_advisory_xact_lock(:key)"), {"key": key})
+        existing = db_session.scalar(select(UserApp).where(UserApp.uuid == app_id))
+        if existing:
+            return self._app_json(existing, db_session)
+        path = self._path(app_id)
+        if path.exists():
+            raise HTTPException(409, "App directory exists without metadata; operator recovery required")
+        path.mkdir(mode=0o711)
+        (path / "source").mkdir(mode=0o700)
+        (path / "builds").mkdir(mode=0o755)
+        files = FileService(path / "source", self.config)
+        files.write("package.json", json.dumps({"name": f"app-{app_id}", "private": True,
+                    "version": "0.0.0", "type": "module",
+                    "scripts": {"dev": "vite", "build": "vite build", "preview": "vite preview"},
+                    "devDependencies": {"vite": "^7.0.0"}}, indent=2) + "\n")
+        files.write("index.html", '<!doctype html>\n<html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>New app</title></head><body><div id="app"></div><script type="module" src="/src/main.js"></script></body></html>\n')
+        # Builds are served below /<app_id>/, so asset URLs must be relative
+        # instead of Vite's default absolute /assets/... URLs.
+        files.write("vite.config.js", 'import { defineConfig } from "vite";\n\nexport default defineConfig({ base: "./" });\n')
+        files.write("src/main.js", 'import "./style.css";\ndocument.querySelector("#app").textContent = "Hello, world!";\n')
+        files.write("src/style.css", 'body { font-family: system-ui, sans-serif; margin: 3rem; }\n')
+        user_app = UserApp(uuid=app_id, owner=owner.id, name=name)
+        db_session.add(user_app)
+        db_session.flush()
+        db_session.add(AppUserInstance(app_id=user_app.id, user_id=owner.id))
+        return self._app_json(user_app, db_session)
+
+    @transactional
+    def get_user_app(self, user_id, app_id, db_session: Session = None):
+        return self._app_json(UserAppRepository(user_id, db_session).safe_get_by_uuid(app_id), db_session)
+
+    @transactional
+    def file_operation(self, user_id, app_id, operation, db_session: Session = None, **kwargs):
+        UserAppRepository(user_id, db_session).lock_by_uuid(app_id)
+        source = self._path(app_id) / "source"
+        if source.is_symlink() or not source.is_dir():
+            raise HTTPException(409, "Invalid source directory")
+        files = FileService(source, self.config)
+        if operation == "read_many":
+            paths = kwargs["paths"]
+            if len(paths) > self.config.max_batch_files:
+                raise HTTPException(413, "Too many files")
+            results, size = [], 0
+            for path in paths:
+                result = files.read(path)
+                size += len(result["content"].encode())
+                if size > self.config.max_source_bytes:
+                    raise HTTPException(413, "Batch response too large")
+                results.append(result)
+            return {"files": results}
+        operations = {"list": files.files, "read": files.read, "write": files.write,
+                      "edit": files.edit, "patch": files.patch, "rename": files.rename,
+                      "delete": files.delete, "search": files.search}
+        return operations[operation](**kwargs)
+
+    @transactional
+    def reserve_build(self, user_id, app_id, staging, db_session: Session = None):
+        user_app = UserAppRepository(user_id, db_session).lock_by_uuid(app_id)
+        db_session.execute(text("select pg_advisory_xact_lock(782346192)"))
+        active_count = db_session.scalar(select(func.count()).select_from(Build).where(Build.status == "running"))
+        if active_count >= self.config.max_concurrent_builds:
+            raise HTTPException(429, "Build capacity reached; retry later")
+        running = db_session.scalar(select(Build).where(Build.app_id == user_app.id, Build.status == "running"))
+        if running:
+            raise HTTPException(409, "App already has a running build")
+        source = self._path(app_id) / "source"
+        if source.is_symlink() or not source.is_dir():
+            raise HTTPException(409, "Invalid source directory")
+        files = FileService(source, self.config)
+        snapshot = staging / "source.tar"
+        with tarfile.open(snapshot, "w", format=tarfile.USTAR_FORMAT) as archive:
+            for entry in files.files():
+                path = files.path(entry["path"])
+                info = archive.gettarinfo(str(path), arcname=entry["path"])
+                info.uid = info.gid = info.mtime = 0
+                info.uname = info.gname = ""
+                info.mode = 0o644
+                with path.open("rb") as stream:
+                    archive.addfile(info, stream)
+        with snapshot.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        build = Build(user_id=user_id, app_id=user_app.id, revision=user_app.next_revision,
+                      source_sha256=digest)
+        user_app.next_revision += 1
+        db_session.add(build)
+        db_session.flush()
+        return self._build_json(build, app_id)
+
+    def build(self, user_id, app_id, activate=True):
+        with tempfile.TemporaryDirectory(dir=self.private, prefix="build-") as directory:
+            staging = Path(directory)
+            reserved = self.reserve_build(user_id, app_id, staging)
+            build_id = UUID(reserved["build_id"])
+            logger.info(
+                "Build %s reserved for app %s (revision %s, activate=%s)",
+                build_id, app_id, reserved["revision"], activate,
+            )
+            try:
+                logger.info("Build %s starting microVM runner", build_id)
+                data, logs = self.runner.run(staging / "source.tar", staging)
+                logger.info("Build %s received artifact (%s bytes)", build_id, len(data))
+                artifact = staging / "artifact"
+                artifact.mkdir()
+                ArtifactService.extract(data, artifact, self.config.max_dist_bytes, self.config.max_files)
+                result = self.finish_build(user_id, app_id, build_id, artifact, logs)
+                logger.info("Build %s stored revision %s", build_id, result["revision"])
+            except Exception as exc:
+                error = str(exc)[-16000:]
+                logger.error("Build %s failed (%s): %s", build_id, type(exc).__name__, error)
+                return self.fail_build(user_id, app_id, build_id, error)
+            if activate:
+                logger.info("Build %s activating revision %s", build_id, result["revision"])
+                self.activate_build(user_id, app_id, result["revision"])
+            logger.info("Build %s completed", build_id)
+            return {**result, "activated": activate, "live_url": self._live_url(app_id) if activate else None}
+
+    @transactional
+    def finish_build(self, user_id, app_id, build_id, artifact, logs, db_session: Session = None):
+        UserAppRepository(user_id, db_session).lock_by_uuid(app_id)
+        build = BuildRepository(user_id, db_session).safe_get_by_uuid(build_id)
+        if self.published_builds.enabled:
+            self.published_builds.publish(app_id, build.revision, artifact)
+        else:
+            target = self._path(app_id) / "builds" / str(build.revision)
+            if target.exists():
+                raise RuntimeError("Build revision already exists")
+            os.rename(artifact, target)
+        build.status, build.logs, build.finished_at = "succeeded", logs[-16000:], datetime.now(timezone.utc)
+        db_session.add(AppVersion(app_id=build.app_id, build_id=build.id, revision=build.revision))
+        return self._build_json(build, app_id)
+
+    @transactional
+    def fail_build(self, user_id, app_id, build_id, error, db_session: Session = None):
+        build = BuildRepository(user_id, db_session).safe_get_by_uuid(build_id)
+        build.status, build.error, build.finished_at = "failed", error, datetime.now(timezone.utc)
+        return self._build_json(build, app_id)
+
+    @transactional
+    def get_build(self, user_id, build_id, db_session: Session = None):
+        build = BuildRepository(user_id, db_session).safe_get_by_uuid(build_id)
+        user_app = db_session.get(UserApp, build.app_id)
+        return self._build_json(build, user_app.uuid)
+
+    @transactional
+    def activate_build(self, user_id, app_id, revision, db_session: Session = None):
+        user_app = UserAppRepository(user_id, db_session).lock_by_uuid(app_id)
+        build = BuildRepository(user_id, db_session).get_revision(user_app.id, revision)
+        if build.status != "succeeded":
+            raise HTTPException(409, "Build is not publishable")
+        version = db_session.scalar(select(AppVersion).where(AppVersion.build_id == build.id))
+        if version is None:
+            raise HTTPException(409, "Build has no app version")
+        user_app.current_version = version.id
+        db_session.flush()
+        if self.published_builds.enabled:
+            self.published_builds.activate(app_id, revision)
+        else:
+            ArtifactService.activate(self._path(app_id), revision)
+        return self._app_json(user_app, db_session)

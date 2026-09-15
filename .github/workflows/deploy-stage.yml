@@ -1,0 +1,68 @@
+name: Deploy stage
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "workspace/**"
+      - "mcp/**"
+      - "nginx/**"
+      - ".github/workflows/deploy-stage.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: ap-southeast-2
+  ECS_CLUSTER: stage-web-vibe
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::547279162771:role/GitHubActionsRole
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Authenticate Docker to ECR
+        id: ecr
+        run: |
+          account_id="$(aws sts get-caller-identity --query Account --output text)"
+          registry="${account_id}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+          echo "registry=$registry" >> "$GITHUB_OUTPUT"
+
+      - name: Build, push, and deploy services
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          deploy() {
+            local service="$1"
+            local dockerfile="$2"
+            local image="${REGISTRY}/stage-web-vibe-${service}:${IMAGE_TAG}"
+            local task_definition="stage-web-vibe-${service}"
+
+            docker build --file "$dockerfile" --tag "$image" .
+            docker push "$image"
+
+            aws ecs describe-task-definition --task-definition "$task_definition" --query taskDefinition > task-definition.json
+            jq --arg image "$image" --arg service "$service" '
+              del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy, .deregisteredAt)
+              | .containerDefinitions |= map(if .name == $service then .image = $image else . end)
+            ' task-definition.json > next-task-definition.json
+            task_definition_arn="$(aws ecs register-task-definition --cli-input-json file://next-task-definition.json --query 'taskDefinition.taskDefinitionArn' --output text)"
+            aws ecs update-service --cluster "$ECS_CLUSTER" --service "$service" --task-definition "$task_definition_arn" --desired-count 1 --force-new-deployment >/dev/null
+          }
+
+          deploy workspace workspace/Dockerfile
+          deploy mcp mcp/Dockerfile
+          deploy nginx nginx/Dockerfile

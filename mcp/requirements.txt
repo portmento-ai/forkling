@@ -1,0 +1,7 @@
+# MCP gateway dependencies.
+mcp[cli]>=2,<3
+PyJWT>=2.9,<3
+httpx>=0.28,<1
+SQLAlchemy>=2.0,<3
+psycopg[binary]>=3.2,<4
+pydantic-settings>=2.7,<3

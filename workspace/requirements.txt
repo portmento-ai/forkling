@@ -1,0 +1,18 @@
+# Workspace API and persistence
+fastapi>=0.115,<1
+uvicorn[standard]>=0.34,<1
+sqlalchemy>=2.0,<3
+psycopg[binary]>=3.2,<4
+pydantic-settings>=2.7,<3
+
+# MicroVM build runner
+smolmachines>=1.14,<2
+boto3>=1.42,<2
+
+# MCP gateway and JWT authentication
+mcp[cli]>=2,<3
+PyJWT>=2.9,<3
+httpx>=0.28,<1
+
+# Development and tests
+pytest>=8,<10

@@ -1,0 +1,33 @@
+from pathlib import Path
+from sqlalchemy import URL
+
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class MCPSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parent / ".env", extra="ignore")
+
+    workspace_url: str = Field(validation_alias="MCP_WORKSPACE_URL")
+    workspace_api_token: SecretStr = Field(validation_alias="WORKSPACE_API_TOKEN", min_length=24)
+    oauth_issuer_url: str = Field(validation_alias="MCP_OAUTH_ISSUER_URL", min_length=1)
+    oauth_jwks_url: str = Field(validation_alias="MCP_OAUTH_JWKS_URL", min_length=1)
+    oauth_resource_url: str = Field(validation_alias="MCP_OAUTH_RESOURCE_URL", min_length=1)
+    oauth_audience: str | None = Field(default=None, validation_alias="MCP_OAUTH_AUDIENCE")
+    oauth_required_scopes: str = Field(validation_alias="MCP_OAUTH_REQUIRED_SCOPES", min_length=1)
+
+    @property
+    def required_oauth_scopes(self) -> list[str]:
+        return self.oauth_required_scopes.split()
+    db_user: str = Field(validation_alias="db_user")
+    db_password: SecretStr = Field(validation_alias="db_password")
+    db_host: str = Field(validation_alias="db_host")
+    db_port: int = Field(validation_alias="db_port")
+    db_name: str = Field(validation_alias="db_name")
+
+    @property
+    def database_url(self):
+        return URL.create("postgresql+psycopg", username=self.db_user, password=self.db_password.get_secret_value(), host=self.db_host, port=self.db_port, database=self.db_name)
+
+
+settings = MCPSettings()

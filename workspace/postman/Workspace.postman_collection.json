@@ -1,0 +1,690 @@
+{
+  "info": {
+    "_postman_id": "64796240-4c74-49b9-826b-db60329c3ad7",
+    "name": "Workspace Service",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Set api_token to WORKSPACE_API_TOKEN from your local .env. Run SaveUserProfile, then CreateUserApp, then file requests in order. User/app UUIDs are generated once when empty. Build requests need Smol; ordinary file requests need PostgreSQL and the API. No credentials are included."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{api_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000",
+      "type": "string"
+    },
+    {
+      "key": "api_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "user_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "app_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "app_name",
+      "value": "Postman demo",
+      "type": "string"
+    },
+    {
+      "key": "user_email",
+      "value": "postman@example.com",
+      "type": "string"
+    },
+    {
+      "key": "user_name",
+      "value": "Postman User",
+      "type": "string"
+    },
+    {
+      "key": "file_path",
+      "value": "postman-demo.txt",
+      "type": "string"
+    },
+    {
+      "key": "renamed_file_path",
+      "value": "postman-demo-renamed.txt",
+      "type": "string"
+    },
+    {
+      "key": "build_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "revision",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "[\"user_id\", \"app_id\"].forEach(function (key) {",
+          "  if (!pm.variables.get(key)) pm.collectionVariables.set(key, pm.variables.replaceIn(\"{{$guid}}\"));",
+          "});"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/health",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "health"
+          ]
+        },
+        "description": "",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Setup",
+      "item": [
+        {
+          "name": "SaveUserProfile",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-User-ID",
+                "value": "{{user_id}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/users/me",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "me"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{user_email}}\",\n  \"name\": \"{{user_name}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "CreateUserApp",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-User-ID",
+                "value": "{{user_id}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/apps/{{app_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "apps",
+                "{{app_id}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{app_name}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GetUserApp",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-ID",
+                "value": "{{user_id}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/apps/{{app_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "apps",
+                "{{app_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Files",
+      "item": [
+        {
+          "name": "ListFiles",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-ID",
+                "value": "{{user_id}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/apps/{{app_id}}/files",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "apps",
+                "{{app_id}}",
+                "files"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "WriteFile",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-User-ID",
+                "value": "{{user_id}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/apps/{{app_id}}/file",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "apps",
+                "{{app_id}}",
+                "file"
+              ]
+            },
+            "description": "Creates a demo text file. Run before the remaining file examples; does not alter the Vite starter.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"path\": \"{{file_path}}\",\n  \"content\": \"Hello workspace!\\n\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "ReadFile",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-ID",
+                "value": "{{user_id}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/apps/{{app_id}}/file?path={{file_path}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "apps",
+                "{{app_id}}",
+                "file"
+              ],
+              "query": [
+                {
+                  "key": "path",
+                  "value": "{{file_path}}"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "ReadFiles",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-ID",
+                "value": "{{user_id}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/apps/{{app_id}}/files/read",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "apps",
+                "{{app_id}}",
+                "files",
+                "read"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"paths\": [\n    \"{{file_path}}\",\n    \"package.json\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "SearchFiles",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-ID",
+                "value": "{{user_id}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/apps/{{app_id}}/files/search?query=Hello&limit=100",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "apps",
+                "{{app_id}}",
+                "files",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "query",
+                  "value": "Hello"
+                },
+                {
+                  "key": "limit",
+                  "value": "100"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "EditFile",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-ID",
+                "value": "{{user_id}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/apps/{{app_id}}/file/edit",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "apps",
+                "{{app_id}}",
+                "file",
+                "edit"
+              ]
+            },
+            "description": "Run after WriteFile. Optionally supply expected_sha256 from ReadFile for optimistic conflict checking.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"path\": \"{{file_path}}\",\n  \"old\": \"Hello workspace!\",\n  \"new\": \"Hello UserApp!\",\n  \"replace_all\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "ApplyPatch",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-ID",
+                "value": "{{user_id}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/apps/{{app_id}}/file/patch",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "apps",
+                "{{app_id}}",
+                "file",
+                "patch"
+              ]
+            },
+            "description": "Single-file unified diff. Run after EditFile.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"path\": \"{{file_path}}\",\n  \"patch\": \"--- a/{{file_path}}\\n+++ b/{{file_path}}\\n@@ -1 +1 @@\\n-Hello UserApp!\\n+Hello from Postman!\\n\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "RenameFile",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-ID",
+                "value": "{{user_id}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/apps/{{app_id}}/file/rename",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "apps",
+                "{{app_id}}",
+                "file",
+                "rename"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"path\": \"{{file_path}}\",\n  \"destination\": \"{{renamed_file_path}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DeleteFile",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-User-ID",
+                "value": "{{user_id}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/apps/{{app_id}}/file?path={{renamed_file_path}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "apps",
+                "{{app_id}}",
+                "file"
+              ],
+              "query": [
+                {
+                  "key": "path",
+                  "value": "{{renamed_file_path}}"
+                }
+              ]
+            },
+            "description": "Deletes only the renamed demo file. Run after RenameFile."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Builds",
+      "item": [
+        {
+          "name": "Build",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-ID",
+                "value": "{{user_id}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/apps/{{app_id}}/builds",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "apps",
+                "{{app_id}}",
+                "builds"
+              ]
+            },
+            "description": "Requires a working Smol microVM runtime. Builds synchronously; set Postman request timeout to 360000 ms or higher. Creates a version without activation. Set activate=true to publish immediately.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"activate\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const result = pm.response.json();",
+                  "  if (result.build_id) pm.collectionVariables.set(\"build_id\", result.build_id);",
+                  "  pm.test(\"Build succeeded\", function () { pm.expect(result.status, result.error || \"Build status\").to.eql(\"succeeded\"); });",
+                  "  pm.collectionVariables.set(\"revision\", result.status === \"succeeded\" ? String(result.revision) : \"\");",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GetBuild",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-ID",
+                "value": "{{user_id}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/builds/{{build_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "builds",
+                "{{build_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "ActivateBuild",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-ID",
+                "value": "{{user_id}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/apps/{{app_id}}/activate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "apps",
+                "{{app_id}}",
+                "activate"
+              ]
+            },
+            "description": "Publishes the successful revision saved by Build. Set revision manually to roll back to an earlier successful build.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"revision\": {{revision}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

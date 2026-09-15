@@ -1,5 +1,3 @@
-"""Provider-neutral OpenID Connect JWT verification for the MCP server."""
-
 import asyncio
 from collections.abc import Mapping
 import logging

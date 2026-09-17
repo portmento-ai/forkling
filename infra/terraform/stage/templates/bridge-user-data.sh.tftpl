@@ -1,0 +1,54 @@
+#!/bin/bash
+set -euxo pipefail
+
+echo 'ECS_CLUSTER=${cluster_name}' > /etc/ecs/ecs.config
+mkdir -p /mnt/forkling-sqlite
+cat > /usr/local/bin/mount-forkling-sqlite <<'SCRIPT'
+#!/bin/bash
+set -euxo pipefail
+for attempt in $(seq 1 60); do
+  root_partition=$(findmnt -n -o SOURCE /)
+  root_device="/dev/$(lsblk -n -o PKNAME "$root_partition")"
+  device=$(lsblk -dn -o NAME,TYPE | awk '$2 == "disk" { print "/dev/" $1 }' | while read -r candidate; do
+    if [ "$candidate" != "$root_device" ]; then
+      echo "$candidate"
+      break
+    fi
+  done)
+  if [ -n "$device" ] && [ -b "$device" ]; then
+    if ! blkid "$device" >/dev/null 2>&1; then
+      mkfs.ext4 -F "$device"
+    fi
+    mountpoint -q /mnt/forkling-sqlite || mount "$device" /mnt/forkling-sqlite
+    chown 10003:10003 /mnt/forkling-sqlite
+    chmod 0700 /mnt/forkling-sqlite
+    exit 0
+  fi
+  sleep 2
+done
+echo 'Forkling SQLite EBS volume was not attached' >&2
+exit 1
+SCRIPT
+chmod 0755 /usr/local/bin/mount-forkling-sqlite
+cat > /etc/systemd/system/forkling-sqlite.service <<'UNIT'
+[Unit]
+Description=Mount Forkling SQLite EBS volume
+Before=ecs.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/mount-forkling-sqlite
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+mkdir -p /etc/systemd/system/ecs.service.d
+cat > /etc/systemd/system/ecs.service.d/forkling-sqlite.conf <<'UNIT'
+[Unit]
+Requires=forkling-sqlite.service
+After=forkling-sqlite.service
+UNIT
+systemctl daemon-reload
+systemctl enable forkling-sqlite.service
+systemctl restart ecs.service

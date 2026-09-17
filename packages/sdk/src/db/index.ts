@@ -1,22 +1,41 @@
-import type { DatabaseDialect } from "./dialect.js";
-import { BridgeDatabaseDriver, type QueryResult, type SqlParameters } from "./driver.js";
+import {
+  Kysely,
+  PostgresAdapter,
+  PostgresIntrospector,
+  PostgresQueryCompiler,
+  SqliteAdapter,
+  SqliteIntrospector,
+  SqliteQueryCompiler,
+  type Dialect,
+} from "kysely";
 
-export type { DatabaseDialect, QueryResult, SqlParameters };
+import { getForklingDatabaseDialect } from "../bridge/client.js";
+import { BridgeDatabaseDriver } from "./driver.js";
 
-export type Db = {
-  readonly dialect?: DatabaseDialect;
-  execute<Row extends Record<string, unknown>>(sql: string, parameters?: SqlParameters): Promise<QueryResult<Row>>;
-};
+export type { DatabaseDialect } from "./dialect.js";
 
-export type CreateDbOptions = {
-  dialect?: DatabaseDialect;
-};
-
-/** Create a database facade backed by the authenticated Forkling Bridge. */
-export function createDb(options: CreateDbOptions = {}): Db {
+function bridgeDialect(): Dialect {
   const driver = new BridgeDatabaseDriver();
+  if (getForklingDatabaseDialect() === "sqlite") {
+    return {
+      createDriver: () => driver,
+      createAdapter: () => new SqliteAdapter(),
+      createQueryCompiler: () => new SqliteQueryCompiler(),
+      createIntrospector: (db) => new SqliteIntrospector(db),
+    };
+  }
   return {
-    dialect: options.dialect,
-    execute: driver.execute.bind(driver),
+    createDriver: () => driver,
+    createAdapter: () => new PostgresAdapter(),
+    createQueryCompiler: () => new PostgresQueryCompiler(),
+    createIntrospector: (db) => new PostgresIntrospector(db),
   };
+}
+
+/**
+ * Create a Kysely client for this Forkling app. The trusted parent selects the
+ * SQLite or PostgreSQL dialect during Bridge initialization.
+ */
+export function createDb<Database>(): Kysely<Database> {
+  return new Kysely<Database>({ dialect: bridgeDialect() });
 }

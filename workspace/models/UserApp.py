@@ -17,6 +17,7 @@ class UserApp(Base):
     owner: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
     current_version: Mapped[int | None] = mapped_column(BigInteger)
     next_revision: Mapped[int] = mapped_column(BigInteger, default=1, server_default="1")
+    database_mode: Mapped[str] = mapped_column(String(20), default="personal", server_default="personal")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     __table_args__ = (UniqueConstraint("id", "current_version"), ForeignKeyConstraint(
         ["id", "current_version"], ["app_version.app_id", "app_version.id"],

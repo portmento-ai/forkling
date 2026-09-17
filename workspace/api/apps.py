@@ -9,8 +9,9 @@ router = APIRouter(prefix="/apps", tags=["apps"])
 @router.put("/{app_id}", operation_id="CreateUserApp")
 def create_user_app(app_id: UUID, user: User, service: Service,
                     name: Annotated[str, Body(embed=True, min_length=1, max_length=200)],
+                    collaborative: Annotated[bool, Body(embed=True)] = False,
                     x_auth_sub: Annotated[str | None, Header(max_length=255)] = None):
-    return service.create_user_app(user, app_id, name, x_auth_sub)
+    return service.create_user_app(user, app_id, name, collaborative, x_auth_sub)
 
 
 @router.get("/{app_id}", operation_id="GetUserApp")

@@ -7,6 +7,7 @@ This stack runs three Fargate services behind one public ALB:
 | `workspace` | Source editing, Smol Cloud builds, publishing | Private Cloud Map DNS |
 | `mcp` | Public MCP gateway | `/mcp` and `/.well-known/*` |
 | `nginx` | Serves published UserApps | `/<app_id>/` |
+| `bridge` | Private SQLite query manager | ALB path, bearer-token protected |
 
 `source/` is stored on encrypted Amazon EFS, mounted only by the workspace task.
 Successful build files are stored in the private, versioned S3 bucket at
@@ -71,3 +72,26 @@ The RDS instance remains publicly accessible temporarily because
 `db_public_cidrs` defaults to `0.0.0.0/0`. Restrict that list before production.
 S3 remains private, encrypted, versioned, and accessible only through task IAM
 roles. Enable CloudTrail S3 data events and CloudWatch alarms before production.
+
+
+## SQLite Bridge
+
+Create the fixed Secrets Manager JSON secret `stage-web-vibe-bridge` before
+planning. It needs one key:
+
+```json
+{
+  "SQLITE_MANAGER_API_TOKEN": "a-long-random-shared-token"
+}
+```
+
+Set the same values in the trusted Next.js service, which calls the manager:
+
+```env
+SQLITE_MANAGER_URL=https://your-alb-dns-name
+SQLITE_MANAGER_API_TOKEN=a-long-random-shared-token
+```
+
+The `bridge` ECS task runs on the dedicated ECS-optimised EC2 instance. Its
+SQLite files live on a separately managed encrypted EBS volume. The task is
+restarted during deployments without replacing that EBS volume.

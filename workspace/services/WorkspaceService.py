@@ -53,6 +53,8 @@ class WorkspaceService:
                 "owner": str(db.get(User, user_app.owner).uuid),
                 "current_version": str(current_version.uuid) if current_version else None,
                 "current_revision": current_revision,
+                "database_mode": user_app.database_mode,
+                "database_dialect": "postgres" if user_app.database_mode == "collaborative" else "sqlite",
                 "live_url": self._live_url(user_app.uuid) if current_revision else None}
 
     def _live_url(self, app_id) -> str:
@@ -66,7 +68,7 @@ class WorkspaceService:
                 "created_at": build.created_at, "finished_at": build.finished_at}
 
     @transactional
-    def create_user_app(self, user_id, app_id, name, auth_sub=None, db_session: Session = None):
+    def create_user_app(self, user_id, app_id, name, collaborative=False, auth_sub=None, db_session: Session = None):
         name = name.strip()
         if not name:
             raise HTTPException(422, "App name must not be blank")
@@ -102,6 +104,31 @@ class WorkspaceService:
 
 This is a generated Vite app running inside the Forkling sandbox.
 
+## Database mode
+
+At app creation, explain the data choice to the user and select it with the
+`collaborative` option. Use a **personal** app (`collaborative: false`) when
+each user needs their own private data, such as an alert tracker or personal
+todo list. Use a **collaborative** app (`collaborative: true`) when people work
+in the same app and need shared data alongside their own private data, such as
+a kanban board or family planner. This choice determines the app database:
+personal apps use SQLite; collaborative apps use PostgreSQL.
+
+Use Kysely through `@forkling/sdk`; do not select a database dialect or pass
+database IDs or credentials. Forkling selects the correct dialect.
+
+```js
+import { createDb } from "@forkling/sdk";
+
+const db = createDb();
+```
+
+Use the MCP database tools to inspect and manage schema: `query_database` for
+SELECT/EXPLAIN, and `execute_sql` for migrations and writes. `execute_sql`
+automatically regenerates `src/database.ts`, the typed Kysely helper. Never
+hand-edit that generated file or bypass its types with casts. Use
+`pull_database_schema` only when you need to regenerate it separately.
+
 ## Integrations
 
 Use `@forkling/sdk` for third-party integrations. Do not call provider APIs,
@@ -135,7 +162,10 @@ credentials, or Composio identifiers in SDK calls.
         files.write("vite.config.js", 'import { defineConfig } from "vite";\n\nexport default defineConfig({ base: "./" });\n')
         files.write("src/main.js", 'import "./style.css";\ndocument.querySelector("#app").textContent = "Hello, world!";\n')
         files.write("src/style.css", 'body { font-family: system-ui, sans-serif; margin: 3rem; }\n')
-        user_app = UserApp(uuid=app_id, owner=owner.id, name=name)
+        user_app = UserApp(
+            uuid=app_id, owner=owner.id, name=name,
+            database_mode="collaborative" if collaborative else "personal",
+        )
         db_session.add(user_app)
         db_session.flush()
         db_session.add(AppUserInstance(app_id=user_app.id, user_id=owner.id))

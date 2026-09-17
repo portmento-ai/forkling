@@ -1,4 +1,11 @@
-import { BRIDGE_CONNECT_MESSAGE, type BridgeErrorPayload, type BridgeRequest, isBridgeResponse } from "./protocol.js";
+import {
+  BRIDGE_CONNECT_MESSAGE,
+  type BridgeConnectionMetadata,
+  type BridgeDatabaseDialect,
+  type BridgeErrorPayload,
+  type BridgeRequest,
+  isBridgeResponse,
+} from "./protocol.js";
 
 export class BridgeRpcError extends Error {
   readonly code: string;
@@ -23,7 +30,10 @@ export class BridgeClient {
   private sequence = 0;
   private closed = false;
 
-  constructor(private readonly port: MessagePort) {
+  constructor(
+    private readonly port: MessagePort,
+    readonly databaseDialect: BridgeDatabaseDialect,
+  ) {
     this.port.addEventListener("message", this.onMessage);
     this.port.start();
   }
@@ -75,9 +85,9 @@ let activeBridge: BridgeClient | undefined;
 let bootstrapInstalled = false;
 
 /** Called by Forkling's iframe bootstrap after it receives the transferred port. */
-export function initializeForklingBridge(port: MessagePort): void {
+export function initializeForklingBridge(port: MessagePort, metadata: BridgeConnectionMetadata): void {
   if (activeBridge) throw new Error("Forkling Bridge has already been initialized.");
-  activeBridge = new BridgeClient(port);
+  activeBridge = new BridgeClient(port, metadata.databaseDialect);
 }
 
 export function getForklingBridge(): BridgeClient {
@@ -85,6 +95,10 @@ export function getForklingBridge(): BridgeClient {
     throw new Error("Forkling SDK is not initialized. Load the app inside Forkling or initialize its Bridge MessagePort first.");
   }
   return activeBridge;
+}
+
+export function getForklingDatabaseDialect(): BridgeDatabaseDialect {
+  return getForklingBridge().databaseDialect;
 }
 
 /**
@@ -98,8 +112,10 @@ export function installForklingBridgeBootstrap(): void {
     if (event.source !== window.parent || activeBridge) return;
     if (typeof event.data !== "object" || event.data === null) return;
     if ((event.data as { type?: unknown }).type !== BRIDGE_CONNECT_MESSAGE || event.ports.length !== 1) return;
+    const databaseDialect = (event.data as { databaseDialect?: unknown }).databaseDialect;
+    if (databaseDialect !== "sqlite" && databaseDialect !== "postgres") return;
     window.removeEventListener("message", onConnect);
-    initializeForklingBridge(event.ports[0]);
+    initializeForklingBridge(event.ports[0], { databaseDialect });
   };
   window.addEventListener("message", onConnect);
 }

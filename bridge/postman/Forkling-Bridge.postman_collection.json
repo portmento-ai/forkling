@@ -1,0 +1,115 @@
+{
+  "info": {
+    "_postman_id": "c1725b90-1ee9-4d6d-83ac-2aafd33d26b8",
+    "name": "Forkling SQLite Bridge",
+    "description": "Set sqlite_manager_api_token to SQLITE_MANAGER_API_TOKEN. The app and user IDs select an isolated personal SQLite file.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8010" },
+    { "key": "sqlite_manager_api_token", "value": "", "type": "string" },
+    { "key": "app_id", "value": "00000000-0000-4000-8000-000000000001" },
+    { "key": "user_id", "value": "00000000-0000-4000-8000-000000000002" }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/internal/sqlite/health"
+      }
+    },
+    {
+      "name": "Create tasks table",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{sqlite_manager_api_token}}", "type": "text" },
+          { "key": "Content-Type", "value": "application/json", "type": "text" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sql\": \"create table if not exists tasks (id integer primary key, title text not null, completed integer not null default 0)\",\n  \"parameters\": []\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{base_url}}/internal/sqlite/v1/apps/{{app_id}}/users/{{user_id}}/queries"
+      }
+    },
+    {
+      "name": "Insert task",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{sqlite_manager_api_token}}", "type": "text" },
+          { "key": "Content-Type", "value": "application/json", "type": "text" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sql\": \"insert into tasks (title) values (?)\",\n  \"parameters\": [\"Try Forkling Bridge\"]\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{base_url}}/internal/sqlite/v1/apps/{{app_id}}/users/{{user_id}}/queries"
+      }
+    },
+    {
+      "name": "List tasks",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{sqlite_manager_api_token}}", "type": "text" },
+          { "key": "Content-Type", "value": "application/json", "type": "text" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sql\": \"select id, title, completed from tasks order by id\",\n  \"parameters\": []\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{base_url}}/internal/sqlite/v1/apps/{{app_id}}/users/{{user_id}}/queries"
+      }
+    },
+    {
+      "name": "Reject missing service token",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json", "type": "text" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sql\": \"select 1\",\n  \"parameters\": []\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{base_url}}/internal/sqlite/v1/apps/{{app_id}}/users/{{user_id}}/queries"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": { "type": "text/javascript", "exec": ["pm.test('returns 401', () => pm.response.to.have.status(401));"] }
+        }
+      ]
+    },
+    {
+      "name": "Reject SQLite file attachment",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{sqlite_manager_api_token}}", "type": "text" },
+          { "key": "Content-Type", "value": "application/json", "type": "text" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sql\": \"attach database '/tmp/other.sqlite' as other\",\n  \"parameters\": []\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{base_url}}/internal/sqlite/v1/apps/{{app_id}}/users/{{user_id}}/queries"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": { "type": "text/javascript", "exec": ["pm.test('returns 400', () => pm.response.to.have.status(400));"] }
+        }
+      ]
+    }
+  ]
+}

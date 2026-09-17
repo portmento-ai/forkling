@@ -7,6 +7,8 @@ Configure `mcp/.env`:
 ```env
 MCP_WORKSPACE_URL=http://127.0.0.1:8000
 WORKSPACE_API_TOKEN=your-workspace-service-token
+MCP_SQLITE_MANAGER_URL=http://127.0.0.1:8010
+SQLITE_MANAGER_API_TOKEN=your-sqlite-manager-token
 MCP_OAUTH_ISSUER_URL=https://issuer.example.com
 MCP_OAUTH_JWKS_URL=https://issuer.example.com/.well-known/jwks.json
 MCP_OAUTH_RESOURCE_URL=https://mcp.example.com/mcp

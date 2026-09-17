@@ -15,6 +15,7 @@ type BridgeResponse =
   | { type: "forkling:bridge:response"; id: string; ok: true; result: unknown }
   | { type: "forkling:bridge:response"; id: string; ok: false; error: { code: string; message: string } };
 type ExecuteParams = { provider: string; action: string; input: unknown };
+type DatabaseParams = { sql: string; parameters: unknown[] };
 type Connection = { connection_id: string; name: string; provider: string };
 type Overlay =
   | { kind: "connection"; requestId: string; provider: string; connecting: boolean }
@@ -22,7 +23,7 @@ type Overlay =
   | null;
 type PendingExecution = { params: ExecuteParams; resolve: (response: BridgeResponse) => void };
 
-type Props = { appId: string; appUrl: string };
+type Props = { appId: string; appUrl: string; databaseDialect: "sqlite" | "postgres" };
 
 function failure(id: string, code: string, message: string): BridgeResponse {
   return { type: "forkling:bridge:response", id, ok: false, error: { code, message } };
@@ -41,13 +42,20 @@ function executionParams(params: unknown): ExecuteParams | undefined {
   return { provider: value.provider, action: value.action, input: value.input };
 }
 
+function databaseParams(params: unknown): DatabaseParams | undefined {
+  if (!params || typeof params !== "object") return undefined;
+  const value = params as Partial<DatabaseParams>;
+  if (typeof value.sql !== "string" || !Array.isArray(value.parameters)) return undefined;
+  return { sql: value.sql, parameters: value.parameters };
+}
+
 function isConnection(value: unknown): value is Connection {
   if (!value || typeof value !== "object") return false;
   const connection = value as Partial<Connection>;
   return typeof connection.connection_id === "string" && typeof connection.name === "string" && typeof connection.provider === "string";
 }
 
-export default function AppSandbox({ appId, appUrl }: Props) {
+export default function AppSandbox({ appId, appUrl, databaseDialect }: Props) {
   const bridgePort = useRef<MessagePort | null>(null);
   const pending = useRef(new Map<string, PendingExecution>());
   const popupTimers = useRef(new Map<string, number>());
@@ -113,6 +121,26 @@ export default function AppSandbox({ appId, appUrl }: Props) {
     }
   }, [appId, finish]);
 
+  const executeDatabase = useCallback(async (request: BridgeRequest, params: DatabaseParams): Promise<BridgeResponse> => {
+    try {
+      const response = await fetch(`/bridge/apps/${appId}/db/execute`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(params),
+      });
+      const payload: unknown = await response.json().catch(() => undefined);
+      if (!response.ok) {
+        const message = payload && typeof payload === "object" && typeof (payload as { error?: unknown }).error === "string"
+          ? (payload as { error: string }).error
+          : "Database query failed.";
+        return failure(request.id, "DATABASE_QUERY_FAILED", message);
+      }
+      return { type: "forkling:bridge:response", id: request.id, ok: true, result: payload };
+    } catch {
+      return failure(request.id, "DATABASE_UNAVAILABLE", "Database service is unavailable.");
+    }
+  }, [appId]);
+
   const startConnection = useCallback(async () => {
     if (!overlay || overlay.kind !== "connection") return;
     setOverlay({ ...overlay, connecting: true });
@@ -168,17 +196,22 @@ export default function AppSandbox({ appId, appUrl }: Props) {
   }, [finish, overlay]);
 
   const handleBridgeRequest = useCallback(async (request: BridgeRequest): Promise<BridgeResponse> => {
-    if (request.method !== "integrations.execute") {
-      return failure(request.id, "METHOD_NOT_IMPLEMENTED", `Bridge method ${request.method} is not available yet.`);
+    if (request.method === "db.execute") {
+      const params = databaseParams(request.params);
+      if (!params) return failure(request.id, "INVALID_PARAMS", "sql and parameters are required.");
+      return executeDatabase(request, params);
     }
-    const params = executionParams(request.params);
-    if (!params) return failure(request.id, "INVALID_PARAMS", "provider and action are required.");
-    if (overlay) return failure(request.id, "INTEGRATION_INTERACTION_IN_PROGRESS", "Complete the current integration request first.");
-    return new Promise<BridgeResponse>((resolve) => {
-      pending.current.set(request.id, { params, resolve });
-      void executePending(request.id);
-    });
-  }, [executePending, overlay]);
+    if (request.method === "integrations.execute") {
+      const params = executionParams(request.params);
+      if (!params) return failure(request.id, "INVALID_PARAMS", "provider and action are required.");
+      if (overlay) return failure(request.id, "INTEGRATION_INTERACTION_IN_PROGRESS", "Complete the current integration request first.");
+      return new Promise<BridgeResponse>((resolve) => {
+        pending.current.set(request.id, { params, resolve });
+        void executePending(request.id);
+      });
+    }
+    return failure(request.id, "METHOD_NOT_IMPLEMENTED", `Bridge method ${request.method} is not available yet.`);
+  }, [executeDatabase, executePending, overlay]);
 
   const connectBridge = useCallback((event: SyntheticEvent<HTMLIFrameElement>) => {
     const target = event.currentTarget.contentWindow;
@@ -191,9 +224,9 @@ export default function AppSandbox({ appId, appUrl }: Props) {
       void handleBridgeRequest(event.data).then((response) => channel.port1.postMessage(response));
     });
     channel.port1.start();
-    target.postMessage({ type: BRIDGE_CONNECT_MESSAGE }, "*", [channel.port2]);
+    target.postMessage({ type: BRIDGE_CONNECT_MESSAGE, databaseDialect }, "*", [channel.port2]);
     setStatus("App loaded");
-  }, [handleBridgeRequest]);
+  }, [databaseDialect, handleBridgeRequest]);
 
   useEffect(() => {
     const onCallback = (event: MessageEvent<unknown>) => {

@@ -3,6 +3,8 @@ import test from "node:test";
 
 import { BridgeClient, BridgeRpcError, initializeForklingBridge, resetForklingBridgeForTesting } from "../src/bridge/client.js";
 import { createDb } from "../src/db/index.js";
+
+type TasksDatabase = { tasks: { id: number; title: string } };
 import { integrations } from "../src/integrations/index.js";
 import type { BridgeRequest, BridgeResponse } from "../src/bridge/protocol.js";
 
@@ -34,17 +36,22 @@ function asMessagePort(port: FakePort): MessagePort {
   return port as unknown as MessagePort;
 }
 
-test("fails clearly when database methods run before Bridge initialization", async () => {
+async function waitForRequest(port: FakePort): Promise<BridgeRequest> {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    if (port.sent[0]) return port.sent[0];
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  throw new Error("Bridge request was not sent");
+}
+
+test("fails clearly when a database client is created before Bridge initialization", () => {
   resetForklingBridgeForTesting();
-  await assert.rejects(
-    createDb().execute("select 1"),
-    /Forkling SDK is not initialized/,
-  );
+  assert.throws(() => createDb(), /Forkling SDK is not initialized/);
 });
 
 test("correlates out-of-order Bridge responses and surfaces structured errors", async () => {
   const port = new FakePort();
-  const bridge = new BridgeClient(asMessagePort(port));
+  const bridge = new BridgeClient(asMessagePort(port), "sqlite");
   const first = bridge.call<string>("db.execute", { sql: "select 1" });
   const second = bridge.call<number>("db.execute", { sql: "select 2" });
   assert.equal(port.sent.length, 2);
@@ -63,31 +70,55 @@ test("correlates out-of-order Bridge responses and surfaces structured errors", 
   bridge.close();
 });
 
-test("forwards database queries through the Bridge without platform identity", async () => {
+test("compiles SQLite queries and forwards them through the Bridge without platform identity", async () => {
   resetForklingBridgeForTesting();
   const port = new FakePort();
-  initializeForklingBridge(asMessagePort(port));
-  const query = createDb({ dialect: "sqlite" }).execute<{ id: number }>("select :id", { id: 7 });
-  assert.deepEqual(port.sent[0], {
+  initializeForklingBridge(asMessagePort(port), { databaseDialect: "sqlite" });
+  const query = createDb<TasksDatabase>()
+    .selectFrom("tasks")
+    .selectAll()
+    .where("id", "=", 7)
+    .execute();
+  const request = await waitForRequest(port);
+  assert.deepEqual(request, {
     type: "forkling:bridge:request",
-    id: port.sent[0].id,
+    id: request.id,
     method: "db.execute",
-    params: { sql: "select :id", parameters: { id: 7 } },
+    params: { sql: 'select * from "tasks" where "id" = ?', parameters: [7] },
   });
   port.respond({
     type: "forkling:bridge:response",
-    id: port.sent[0].id,
+    id: request.id,
     ok: true,
-    result: { rows: [{ id: 7 }], rowCount: 1 },
+    result: { rows: [{ id: 7, title: "Inbox" }], rowCount: 1 },
   });
-  assert.deepEqual(await query, { rows: [{ id: 7 }], rowCount: 1 });
+  assert.deepEqual(await query, [{ id: 7, title: "Inbox" }]);
+  resetForklingBridgeForTesting();
+});
+
+test("compiles PostgreSQL queries when selected by trusted bootstrap metadata", async () => {
+  resetForklingBridgeForTesting();
+  const port = new FakePort();
+  initializeForklingBridge(asMessagePort(port), { databaseDialect: "postgres" });
+  const query = createDb<TasksDatabase>()
+    .selectFrom("tasks")
+    .select("title")
+    .where("id", "=", 7)
+    .execute();
+  const request = await waitForRequest(port);
+  assert.deepEqual(request.params, {
+    sql: 'select "title" from "tasks" where "id" = $1',
+    parameters: [7],
+  });
+  port.respond({ type: "forkling:bridge:response", id: request.id, ok: true, result: { rows: [{ title: "Inbox" }] } });
+  assert.deepEqual(await query, [{ title: "Inbox" }]);
   resetForklingBridgeForTesting();
 });
 
 test("forwards one integration execution request without platform identity", async () => {
   resetForklingBridgeForTesting();
   const port = new FakePort();
-  initializeForklingBridge(asMessagePort(port));
+  initializeForklingBridge(asMessagePort(port), { databaseDialect: "sqlite" });
   const execution = integrations.execute<{ ok: boolean }>("slack", "send_message", {
     channel: "C123",
     text: "Hello",

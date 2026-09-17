@@ -1,6 +1,13 @@
 /** The only browser message used to transfer the Bridge MessagePort. */
 export const BRIDGE_CONNECT_MESSAGE = "forkling:bridge:connect";
 
+/** Database information selected by Forkling's trusted parent. */
+export type BridgeDatabaseDialect = "sqlite" | "postgres";
+
+export type BridgeConnectionMetadata = {
+  databaseDialect: BridgeDatabaseDialect;
+};
+
 export type BridgeRequest = {
   type: "forkling:bridge:request";
   id: string;

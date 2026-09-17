@@ -10,6 +10,8 @@ class MCPSettings(BaseSettings):
 
     workspace_url: str = Field(validation_alias="MCP_WORKSPACE_URL")
     workspace_api_token: SecretStr = Field(validation_alias="WORKSPACE_API_TOKEN", min_length=24)
+    sqlite_manager_url: str = Field(validation_alias="MCP_SQLITE_MANAGER_URL")
+    sqlite_manager_api_token: SecretStr = Field(validation_alias="SQLITE_MANAGER_API_TOKEN", min_length=1)
     oauth_issuer_url: str = Field(validation_alias="MCP_OAUTH_ISSUER_URL", min_length=1)
     oauth_jwks_url: str = Field(validation_alias="MCP_OAUTH_JWKS_URL", min_length=1)
     oauth_resource_url: str = Field(validation_alias="MCP_OAUTH_RESOURCE_URL", min_length=1)

@@ -208,7 +208,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "published_builds"
 }
 
 resource "aws_ecr_repository" "service" {
-  for_each             = toset(["workspace", "mcp", "nginx"])
+  for_each             = toset(["workspace", "mcp", "nginx", "bridge"])
   name                 = "${local.name}-${each.value}"
   image_tag_mutability = "IMMUTABLE"
   image_scanning_configuration {
@@ -220,7 +220,7 @@ resource "aws_ecr_repository" "service" {
 }
 
 resource "aws_cloudwatch_log_group" "service" {
-  for_each          = toset(["workspace", "mcp", "nginx"])
+  for_each          = toset(["workspace", "mcp", "nginx", "bridge"])
   name              = "/ecs/${local.name}-${each.value}"
   retention_in_days = 14
 }
@@ -254,7 +254,7 @@ resource "aws_iam_role_policy_attachment" "execution" {
 resource "aws_iam_role_policy" "execution_secrets" {
   name   = "read-config-secrets"
   role   = aws_iam_role.execution.id
-  policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = [data.aws_secretsmanager_secret.workspace_config.arn, data.aws_secretsmanager_secret.mcp_config.arn] }] })
+  policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = [data.aws_secretsmanager_secret.workspace_config.arn, data.aws_secretsmanager_secret.mcp_config.arn, data.aws_secretsmanager_secret.bridge_config.arn] }] })
 }
 
 resource "aws_iam_role" "workspace_task" {
@@ -394,7 +394,7 @@ resource "aws_ecs_task_definition" "mcp" {
     operating_system_family = "LINUX"
     cpu_architecture        = "X86_64"
   }
-  container_definitions = jsonencode([{ name = "mcp", image = "${aws_ecr_repository.service["mcp"].repository_url}:bootstrap", essential = true, portMappings = [{ containerPort = 8001 }], environment = [{ name = "MCP_HOST", value = "0.0.0.0" }, { name = "MCP_PORT", value = "8001" }, { name = "MCP_WORKSPACE_URL", value = "http://workspace.${local.name}.local:8004" }], secrets = [for key in ["WORKSPACE_API_TOKEN", "MCP_OAUTH_ISSUER_URL", "MCP_OAUTH_JWKS_URL", "MCP_OAUTH_RESOURCE_URL", "MCP_OAUTH_REQUIRED_SCOPES", "db_user", "db_password", "db_host", "db_port", "db_name"] : { name = key, valueFrom = "${data.aws_secretsmanager_secret.mcp_config.arn}:${key}::" }], logConfiguration = { logDriver = "awslogs", options = { awslogs-group = aws_cloudwatch_log_group.service["mcp"].name, awslogs-region = var.aws_region, awslogs-stream-prefix = "ecs" } } }])
+  container_definitions = jsonencode([{ name = "mcp", image = "${aws_ecr_repository.service["mcp"].repository_url}:bootstrap", essential = true, portMappings = [{ containerPort = 8001 }], environment = [{ name = "MCP_HOST", value = "0.0.0.0" }, { name = "MCP_PORT", value = "8001" }, { name = "MCP_WORKSPACE_URL", value = "http://workspace.${local.name}.local:8004" }, { name = "MCP_SQLITE_MANAGER_URL", value = "http://${aws_instance.bridge.private_ip}:8010" }], secrets = concat([for key in ["WORKSPACE_API_TOKEN", "MCP_OAUTH_ISSUER_URL", "MCP_OAUTH_JWKS_URL", "MCP_OAUTH_RESOURCE_URL", "MCP_OAUTH_REQUIRED_SCOPES", "db_user", "db_password", "db_host", "db_port", "db_name"] : { name = key, valueFrom = "${data.aws_secretsmanager_secret.mcp_config.arn}:${key}::" }], [{ name = "SQLITE_MANAGER_API_TOKEN", valueFrom = "${data.aws_secretsmanager_secret.bridge_config.arn}:SQLITE_MANAGER_API_TOKEN::" }]), logConfiguration = { logDriver = "awslogs", options = { awslogs-group = aws_cloudwatch_log_group.service["mcp"].name, awslogs-region = var.aws_region, awslogs-stream-prefix = "ecs" } } }])
 }
 
 resource "aws_ecs_task_definition" "nginx" {

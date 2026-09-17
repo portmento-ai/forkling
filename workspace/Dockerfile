@@ -2,7 +2,7 @@ FROM node:22.22.3-bookworm-slim AS sdk
 
 WORKDIR /sdk
 COPY packages/sdk/package.json packages/sdk/package-lock.json ./
-RUN npm ci
+RUN npm ci --ignore-scripts
 COPY packages/sdk ./
 RUN npm run build
 

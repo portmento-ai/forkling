@@ -9,6 +9,10 @@ from fastapi import HTTPException
 
 
 class FileService:
+    # Bundled platform files are needed by the Vite build but are not app
+    # source. Keep them immutable and out of the agent's workspace view.
+    _internal_roots = {"platform"}
+
     def __init__(self, root: Path, config):
         self.root, self.config = root, config
 
@@ -18,7 +22,7 @@ class FileService:
         parts = name.split("/")
         if PurePosixPath(name).is_absolute() or any(p in ("", ".", "..") for p in parts):
             raise HTTPException(400, "Invalid relative path")
-        if any(p in ("node_modules", ".git", "dist") for p in parts):
+        if any(p in ("node_modules", ".git", "dist", *self._internal_roots) for p in parts):
             raise HTTPException(400, "Reserved source path")
         current = self.root
         for part in parts:
@@ -37,6 +41,10 @@ class FileService:
                 mode = path.lstat().st_mode
                 if stat.S_ISLNK(mode) or not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
                     raise HTTPException(400, "Unsafe entry in source")
+            # The SDK is bundled under platform/ for npm's local file
+            # dependency. It is deliberately not editable through workspace
+            # APIs and does not count against the app's source quota.
+            dirs[:] = [name for name in dirs if name not in self._internal_roots]
             for name in files:
                 path = Path(directory) / name
                 size = path.stat().st_size

@@ -8,3 +8,14 @@ body { color: #1d2939; background: #f8fafc; font-family: Arial, sans-serif; }
 .sandbox-page { display: grid; grid-template-rows: auto 1fr; height: calc(100vh - 3.5rem); }
 .sandbox-status { margin: 0; padding: .5rem 1rem; color: #475467; font-size: .875rem; background: #fff; border-bottom: 1px solid #eaecf0; }
 .app-frame { width: 100%; height: 100%; border: 0; background: #fff; }
+.integration-overlay { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 1.5rem; background: rgb(16 24 40 / 62%); backdrop-filter: blur(3px); }
+.integration-dialog { width: min(100%, 28rem); padding: 1.5rem; border-radius: .75rem; background: #fff; box-shadow: 0 1.5rem 4rem rgb(16 24 40 / 28%); }
+.integration-dialog h1 { margin: 0 0 .75rem; font-size: 1.25rem; }
+.integration-dialog p { margin: 0 0 1.25rem; color: #475467; line-height: 1.5; }
+.integration-dialog label { display: grid; gap: .4rem; color: #344054; font-size: .875rem; font-weight: 600; }
+.integration-dialog select { width: 100%; padding: .6rem; border: 1px solid #d0d5dd; border-radius: .375rem; background: #fff; color: #1d2939; }
+.integration-actions { display: flex; justify-content: flex-end; gap: .75rem; margin-top: 1.5rem; }
+.integration-actions button { padding: .55rem .8rem; border: 1px solid #d0d5dd; border-radius: .375rem; color: #344054; background: #fff; cursor: pointer; }
+.integration-actions button.primary { border-color: #155eef; color: #fff; background: #155eef; }
+.integration-actions button:disabled { cursor: wait; opacity: .65; }
+.integration-callback { padding: 2rem; font-family: Arial, sans-serif; }

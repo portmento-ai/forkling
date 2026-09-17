@@ -2,15 +2,23 @@
   "name": "webapp",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=22.22.3"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "sync:composio-tools": "python3 ../scripts/sync_composio_tools.py",
+    "generate:integration-types": "python3 ../scripts/generate_integration_types.py"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.9.2",
+    "@composio/core": "^0.18.1",
+    "@types/pg": "^8.23.1",
     "next": "16.3.5",
+    "pg": "^8.23.0",
     "react": "19.2.8",
     "react-dom": "19.2.8"
   },

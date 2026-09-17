@@ -4,7 +4,7 @@ import os
 from fastapi import FastAPI
 
 from workspace.api.RequestLimitMiddleware import RequestLimitMiddleware
-from workspace.api import apps, bridge, builds, health, users
+from workspace.api import apps, builds, health, users
 from workspace.api.dependencies import get_service
 
 
@@ -30,4 +30,3 @@ app.include_router(health.router)
 app.include_router(users.router)
 app.include_router(apps.router)
 app.include_router(builds.router)
-app.include_router(bridge.router)

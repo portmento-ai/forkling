@@ -2,6 +2,7 @@ import hashlib
 import json
 import logging
 import os
+import shutil
 import tarfile
 import tempfile
 from datetime import datetime, timezone
@@ -37,6 +38,7 @@ class WorkspaceService:
         self.private.mkdir(exist_ok=True, mode=0o700)
         os.chmod(self.private, 0o700)
         self.published_builds = PublishedBuildStore(config)
+        self.sdk_source = Path(__file__).resolve().parents[2] / "packages" / "sdk"
 
     def _path(self, app_id):
         path = self.root / str(UUID(str(app_id)))
@@ -64,15 +66,19 @@ class WorkspaceService:
                 "created_at": build.created_at, "finished_at": build.finished_at}
 
     @transactional
-    def create_user_app(self, user_id, app_id, name, db_session: Session = None):
+    def create_user_app(self, user_id, app_id, name, auth_sub=None, db_session: Session = None):
         name = name.strip()
         if not name:
             raise HTTPException(422, "App name must not be blank")
         owner = db_session.scalar(select(User).where(User.uuid == user_id))
         if owner is None:
-            owner = User(uuid=user_id, email=f"{user_id}@internal", name="API user")
+            owner = User(uuid=user_id, auth_sub=auth_sub, email=f"{user_id}@internal", name="API user")
             db_session.add(owner)
             db_session.flush()
+        elif auth_sub and owner.auth_sub != auth_sub:
+            if owner.auth_sub:
+                raise HTTPException(409, "User authentication subject does not match")
+            owner.auth_sub = auth_sub
         # Serialize creation even before there is a user_app row to lock.
         key = int.from_bytes(hashlib.sha256(str(app_id).encode()).digest()[:8], signed=True)
         db_session.execute(text("select pg_advisory_xact_lock(:key)"), {"key": key})
@@ -86,10 +92,43 @@ class WorkspaceService:
         (path / "source").mkdir(mode=0o700)
         (path / "builds").mkdir(mode=0o755)
         files = FileService(path / "source", self.config)
+        self._install_sdk(path / "source")
         files.write("package.json", json.dumps({"name": f"app-{app_id}", "private": True,
                     "version": "0.0.0", "type": "module",
                     "scripts": {"dev": "vite", "build": "vite build", "preview": "vite preview"},
+                    "dependencies": {"@forkling/sdk": "file:./platform/sdk"},
                     "devDependencies": {"vite": "^7.0.0"}}, indent=2) + "\n")
+        files.write("AGENTS.md", """# Forkling app instructions
+
+This is a generated Vite app running inside the Forkling sandbox.
+
+## Integrations
+
+Use `@forkling/sdk` for third-party integrations. Do not call provider APIs,
+Forkling backend APIs, or OAuth flows directly.
+
+```js
+import { integrations } from "@forkling/sdk";
+
+const result = await integrations.execute("slack", "sendMessage", {
+  channel: "C123",
+  text: "Hello from Forkling",
+});
+```
+
+The Promise stays pending while Forkling obtains account connection or user
+approval outside the iframe. Show ordinary component loading UI while awaiting
+it. Handle the final result or thrown error; never retry OAuth or permission
+flows from this app.
+
+Before using an integration, use the MCP `search_integration_providers` tool,
+then you can search available actions with `get_integration_tools`. Call
+`get_integration_tool` for the selected action's description and schemas.
+Use its returned action slug and input schema exactly.
+
+Never include app IDs, user IDs, access tokens, provider credentials, database
+credentials, or Composio identifiers in SDK calls.
+""")
         files.write("index.html", '<!doctype html>\n<html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>New app</title></head><body><div id="app"></div><script type="module" src="/src/main.js"></script></body></html>\n')
         # Builds are served below /<app_id>/, so asset URLs must be relative
         # instead of Vite's default absolute /assets/... URLs.
@@ -101,6 +140,15 @@ class WorkspaceService:
         db_session.flush()
         db_session.add(AppUserInstance(app_id=user_app.id, user_id=owner.id))
         return self._app_json(user_app, db_session)
+
+    def _install_sdk(self, source: Path) -> None:
+        """Copy the built local SDK so the app can install its file dependency."""
+        if not (self.sdk_source / "package.json").is_file() or not (self.sdk_source / "dist").is_dir():
+            raise HTTPException(503, "Forkling SDK artifact is unavailable")
+        destination = source / "platform" / "sdk"
+        destination.mkdir(parents=True, mode=0o700)
+        shutil.copy2(self.sdk_source / "package.json", destination / "package.json")
+        shutil.copytree(self.sdk_source / "dist", destination / "dist")
 
     @transactional
     def get_user_app(self, user_id, app_id, db_session: Session = None):

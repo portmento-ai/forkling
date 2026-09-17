@@ -33,7 +33,11 @@ def client(tmp_path, monkeypatch):
     service = WorkspaceService(config, None)
     app.dependency_overrides[get_service] = lambda: service
     with TestClient(app) as http:
-        http.headers.update({"Authorization": f"Bearer {settings.api_token.get_secret_value()}", "X-User-ID": str(uuid4())})
+        http.headers.update({
+            "Authorization": f"Bearer {settings.api_token.get_secret_value()}",
+            "X-User-ID": str(uuid4()),
+            "X-Auth-Sub": "test-user-sub",
+        })
         assert http.put("/users/me", json={"email": "owner@example.com", "name": "Owner"}).status_code == 200
         yield http, service
     app.dependency_overrides.clear()
@@ -42,7 +46,10 @@ def client(tmp_path, monkeypatch):
 
 def successful_build(snapshot, staging):
     with tarfile.open(snapshot) as source:
+        assert "AGENTS.md" in source.getnames()
         assert "package.json" in source.getnames()
+        assert "platform/sdk/package.json" in source.getnames()
+        assert "platform/sdk/dist/index.js" in source.getnames()
         assert "src/main.js" in source.getnames()
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w") as archive:
@@ -74,7 +81,15 @@ def test_all_endpoints_and_failed_build_preserves_live(client):
         assert instances[0].app_id == app_row.id
         assert instances[0].user_id == app_row.owner
         assert db.scalar(select(func.count()).select_from(CapabilityGrant)) == 0
-    assert len(http.get(base + "/files").json()["files"]) == 5
+    source_files = {entry["path"] for entry in http.get(base + "/files").json()["files"]}
+    assert source_files == {
+        "AGENTS.md", "index.html", "package.json", "src/main.js", "src/style.css", "vite.config.js",
+    }
+    instructions = http.get(base + "/file", params={"path": "AGENTS.md"}).json()["content"]
+    assert "integrations.execute" in instructions
+    assert "search_integration_providers" in instructions
+    assert "get_integration_tools" in instructions
+    assert "get_integration_tool" in instructions
     assert http.put(base + "/file", json={"path": "a.txt", "content": "old\n"}).status_code == 200
     assert http.get(base + "/file", params={"path": "a.txt"}).json()["content"] == "old\n"
     assert http.post(base + "/files/read", json={"paths": ["a.txt"]}).status_code == 200
@@ -121,48 +136,6 @@ def test_auth_tenant_isolation_and_path_escape(client):
     assert http.get(base, headers=other).status_code == 404
     assert http.put(base, headers=other, json={"name": "Other app"}).status_code == 404
     assert http.put(base + "/file", headers=other, json={"path": "x", "content": "bad"}).status_code == 404
-
-
-def test_bridge_integration_state_machine(client):
-    http, _ = client
-    app_id = str(uuid4())
-    assert http.put(f"/apps/{app_id}", json={"name": "Integration app"}).status_code == 200
-
-    require_url = f"/bridge/apps/{app_id}/integrations/require"
-    assert http.post(require_url, json={"provider": "notion"}).json()["status"] == "connection_required"
-
-    from sqlalchemy import select
-    from workspace.models import IntegrationConnection, User, UserApp
-    import importlib
-    sessions = importlib.import_module("workspace.decorators.transactional").SessionLocal
-    with sessions() as db:
-        owner = db.scalar(select(User).where(User.uuid == http.headers["X-User-ID"]))
-        app_row = db.scalar(select(UserApp).where(UserApp.uuid == app_id))
-        assert owner and app_row
-        connection = IntegrationConnection(
-            name="My Notion",
-            user_id=owner.id,
-            provider="notion",
-            pipedream_account_id="pd-account-123",
-        )
-        db.add(connection)
-        db.flush()
-        connection_id = str(connection.uuid)
-        db.commit()
-
-    pending = http.post(require_url, json={"provider": "notion"}).json()
-    assert pending["status"] == "permission_required"
-    assert pending["connections"] == [{
-        "connection_id": connection_id,
-        "name": "My Notion",
-        "provider": "notion",
-    }]
-    granted = http.post(
-        f"/bridge/apps/{app_id}/integrations/notion/grants",
-        json={"connection_id": connection_id},
-    )
-    assert granted.json()["status"] == "ready"
-    assert http.post(require_url, json={"provider": "notion"}).json()["status"] == "ready"
 
 
 def test_body_limit():

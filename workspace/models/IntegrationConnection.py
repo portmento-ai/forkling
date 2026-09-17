@@ -16,7 +16,5 @@ class IntegrationConnection(Base):
     name: Mapped[str] = mapped_column(String(200))
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id"))
     provider: Mapped[str] = mapped_column(String(100))
-    # The original schema calls this column ``external_id``.  The application
-    # model names it for what it stores: Pipedream's account identifier.
-    pipedream_account_id: Mapped[str] = mapped_column("external_id", String(500))
+    external_id: Mapped[str] = mapped_column(String(500))
     __table_args__ = (UniqueConstraint("provider", "external_id"),)

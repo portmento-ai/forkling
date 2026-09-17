@@ -7,7 +7,10 @@ SYNC_INTERVAL_SECONDS="${SYNC_INTERVAL_SECONDS:-5}"
 
 sync_current_builds() {
   aws s3 sync "s3://${PUBLISHED_BUILDS_BUCKET}/${PUBLISHED_BUILDS_PREFIX}/" /srv/apps \
-    --exclude "*" --include "*/current/*" --delete
+    --exclude "*" \
+    --include "*/current/*" \
+    --include "*/current/*/*" \
+    --delete
 }
 
 sync_current_builds

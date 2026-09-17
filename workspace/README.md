@@ -4,7 +4,7 @@
 
 | Table | Purpose |
 | --- | --- |
-| `user` | Email and name; UUID matches the trusted MCP `X-User-ID` |
+| `user` | Email, name, stable UUID, and optional OIDC `auth_sub` |
 | `app` | Name, owner FK, nullable current-version FK |
 | `app_user_instance` | Unique app/user membership; created automatically for the owner |
 | `capability_grant` | Internet access or access to a specific integration connection |
@@ -84,3 +84,6 @@ short-lived SDK worker and are never written to build staging files.
 
 Set `WORKSPACE_PUBLISHED_BUILDS_BUCKET` in ECS to publish activated builds to
 S3. `WORKSPACE_PUBLISHED_BUILDS_PREFIX` defaults to `apps`.
+
+Apply `database/migrations/migration_2.sql` through your normal schema process;
+the service does not run it automatically.

@@ -16,6 +16,14 @@ def current_user_id() -> UUID:
     return uuid5(NAMESPACE_URL, f"{settings.oauth_issuer_url}:{access_token.subject}")
 
 
+def current_auth_sub() -> str:
+    """Return the OIDC subject used by the Workspace Bridge to resolve a User."""
+    access_token = get_access_token()
+    if access_token is None or not access_token.subject:
+        raise ToolError("Authentication is required.")
+    return access_token.subject
+
+
 def authorize_app(user_id: UUID, app_id: str) -> UUID:
     try:
         app_uuid = UUID(app_id)
@@ -23,6 +31,14 @@ def authorize_app(user_id: UUID, app_id: str) -> UUID:
         raise ToolError("app_id must be a UUID.") from error
 
     with SessionLocal() as db:
+        auth_sub = current_auth_sub()
+        updated = db.execute(
+            text('update "user" set auth_sub=:auth_sub where uuid=:user_id and (auth_sub is null or auth_sub=:auth_sub)'),
+            {"auth_sub": auth_sub, "user_id": user_id},
+        )
+        db.commit()
+        if updated.rowcount == 0:
+            raise ToolError("User authentication subject does not match.")
         owner = db.scalar(
             text('select a.id from app a join "user" u on u.id = a.owner where a.uuid=:app_id and u.uuid=:user_id'),
             {"app_id": app_uuid, "user_id": user_id},

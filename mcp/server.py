@@ -19,7 +19,11 @@ mcp = MCPServer(
     "UserApp MCP",
     instructions=(
         "Create a user app before editing it. Use the returned app_id for file operations. "
-        "Build after editing, then activate a successful build to publish it"
+        "Build after editing, then activate a successful build to publish it. "
+        "For app data, use create_database first when persistent data is needed, "
+        "query_database for SELECT or EXPLAIN, execute_sql for schema changes and writes, "
+        "and pull_database_schema only when a separate "
+        "typed Kysely helper regeneration is needed. execute_sql regenerates it automatically."
     ),
     token_verifier=OidcJwtTokenVerifier(),
     auth=AuthSettings(

@@ -22,7 +22,9 @@ through their MessagePort; the trusted parent resolves the Clerk user and app,
 then calls this service.
 
 The MCP gateway also uses this service for `query_database`, `execute_sql`, and
-`pull_database_schema`. Configure it with the same token plus:
+`pull_database_schema`. It creates each personal database explicitly with
+`create_database`; SQL calls never create a database as a side effect. Configure
+it with the same token plus:
 
 ```env
 MCP_SQLITE_MANAGER_URL=http://127.0.0.1:8010

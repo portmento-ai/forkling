@@ -123,8 +123,9 @@ import { createDb } from "@forkling/sdk";
 const db = createDb();
 ```
 
-Use the MCP database tools to inspect and manage schema: `query_database` for
-SELECT/EXPLAIN, and `execute_sql` for migrations and writes. `execute_sql`
+Only create a database when the app needs persistent data. Use
+`create_database` first, then use `query_database` for SELECT/EXPLAIN and
+`execute_sql` for migrations and writes. `execute_sql`
 automatically regenerates `src/database.ts`, the typed Kysely helper. Never
 hand-edit that generated file or bypass its types with casts. Use
 `pull_database_schema` only when you need to regenerate it separately.

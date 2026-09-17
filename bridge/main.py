@@ -60,6 +60,10 @@ class Table(BaseModel):
     columns: list[Column]
 
 
+class CreateDatabaseResponse(BaseModel):
+    created: bool
+
+
 def verify_service_token(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security)]) -> None:
     if DATABASE_TOKEN is None:
         raise HTTPException(503, "SQLite manager is not configured")
@@ -106,8 +110,11 @@ def json_value(value: object) -> object:
 
 
 @contextmanager
-def database_connection(path: Path) -> Iterator[sqlite3.Connection]:
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+def database_connection(path: Path, *, create: bool = False) -> Iterator[sqlite3.Connection]:
+    if not path.exists() and not create:
+        raise HTTPException(404, "Database has not been created for this app user")
+    if create:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     connection = sqlite3.connect(path, timeout=5, isolation_level=None)
     connection.row_factory = sqlite3.Row
     try:
@@ -136,6 +143,16 @@ def quoted_identifier(value: str) -> str:
 @app.get("/internal/sqlite/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.post("/internal/sqlite/v1/apps/{app_id}/users/{user_id}/database", response_model=CreateDatabaseResponse)
+def create_database(app_id: UUID, user_id: UUID, _: Annotated[None, Depends(verify_service_token)]) -> CreateDatabaseResponse:
+    path = database_path(app_id, user_id)
+    with locks[path]:
+        created = not path.exists()
+        with database_connection(path, create=True):
+            pass
+    return CreateDatabaseResponse(created=created)
 
 
 @app.post("/internal/sqlite/v1/apps/{app_id}/users/{user_id}/queries", response_model=StatementResult | MultiQueryResponse)

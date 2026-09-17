@@ -32,6 +32,10 @@ All existing-app tools require an `app_id` argument. The server verifies the bea
 
 `create_user_app` is available on the same endpoint. It accepts `name`, then returns a generated `app_id` for the authenticated user.
 
+For personal apps that need persistent data, call `create_database` before
+`execute_sql`, `query_database`, or generated-app `createDb()` calls. It creates
+the app user's SQLite database and its generated `src/database.ts` Kysely helper.
+
 The SDK publishes RFC 9728 Protected Resource Metadata at:
 
 ```text

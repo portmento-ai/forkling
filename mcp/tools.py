@@ -141,6 +141,17 @@ async def _pull_database_schema(app_id: str, user_id: UUID, database: str | None
 
 
 def register_tools(mcp) -> None:
+    @mcp.tool()
+    async def create_database(app_id: str, database: str | None = None) -> dict:
+        """Create the default database for a personal app that needs persistent data. Call this before using database tools or createDb in the generated app. Also creates the generated src/database.ts Kysely helper."""
+        user_id = _authorized_user(app_id)
+        _require_personal_database(app_id, user_id, database)
+        response = await _sqlite_request("POST", f"/internal/sqlite/v1/apps/{app_id}/users/{user_id}/database")
+        if not isinstance(response, dict):
+            raise ToolError("Database service returned an invalid create response.")
+        helper = await _pull_database_schema(app_id, user_id, database, None)
+        return {"database": "default", **response, "schema_helper": helper}
+
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
     async def query_database(app_id: str, query: str, database: str | None = None) -> dict:
         """Run read-only SELECT or EXPLAIN SQL against an app database. Returns rows, rowCount, command, and truncated; multiple statements return results."""

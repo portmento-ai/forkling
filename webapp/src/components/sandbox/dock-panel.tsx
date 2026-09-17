@@ -1,0 +1,249 @@
+"use client"
+
+import * as React from "react"
+import { X } from "lucide-react"
+
+import {
+  allTabs,
+  firstTabId,
+  type DockPanel,
+  type PanelField,
+  type PanelGroup,
+} from "@/components/sandbox/dock-panels"
+import { cn } from "@/lib/utils"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { PopoverClose } from "@/components/ui/popover"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import { Separator } from "@/components/ui/separator"
+import { Switch } from "@/components/ui/switch"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+
+/**
+ * One dock panel: a vertical `Tabs` rail on the left for the sub-menu, the
+ * selected tab's content on the right. All values are placeholders and the
+ * inputs are uncontrolled — nothing is wired to a backend.
+ */
+export function DockPanel({ panel }: { panel: DockPanel }) {
+  const [tab, setTab] = React.useState(() => firstTabId(panel))
+
+  // A different trigger opened the panel: reset to its first tab.
+  const [syncedPanel, setSyncedPanel] = React.useState(panel.id)
+  if (panel.id !== syncedPanel) {
+    setSyncedPanel(panel.id)
+    setTab(firstTabId(panel))
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <header className="flex items-center gap-3 px-5 py-4">
+        <panel.icon className="size-6 shrink-0" strokeWidth={1.75} />
+        <h2 className="font-heading text-lg font-medium">{panel.title}</h2>
+        <PopoverClose
+          aria-label="Close panel"
+          render={
+            <Button variant="ghost" size="icon-sm" className="ml-auto rounded-full" />
+          }
+        >
+          <X />
+        </PopoverClose>
+      </header>
+
+      <Separator />
+
+      <Tabs
+        orientation="vertical"
+        value={tab}
+        onValueChange={(value) => setTab(value as string)}
+        className="min-h-0 flex-1 gap-0"
+      >
+        <TabsList
+          variant="line"
+          className="w-56 shrink-0 items-stretch justify-start gap-0 overflow-y-auto border-r border-border bg-transparent p-3 group-data-vertical/tabs:h-full"
+        >
+          {panel.sections.map((section, index) => (
+            <React.Fragment key={section.id}>
+              {/* Not focusable, so it sits between tabs without joining the
+                  list's roving focus order. */}
+              <div
+                aria-hidden
+                className={cn(
+                  "px-2 pb-1 text-[10px] font-medium tracking-wider text-muted-foreground uppercase",
+                  index === 0 ? "pt-1" : "pt-4"
+                )}
+              >
+                {section.label}
+              </div>
+              {section.tabs.map((item) => (
+                <TabsTrigger
+                  key={item.id}
+                  value={item.id}
+                  className="h-8 w-full flex-none justify-start gap-2 rounded-md px-2 text-xs"
+                >
+                  <item.icon />
+                  {item.label}
+                </TabsTrigger>
+              ))}
+            </React.Fragment>
+          ))}
+        </TabsList>
+
+        {allTabs(panel).map((item) => (
+          <TabsContent key={item.id} value={item.id} className="h-full min-h-0">
+            <ScrollArea className="h-full">
+              <div className="flex flex-col gap-4 p-5">
+                {item.groups.map((group, index) => (
+                  <PanelGroupCard key={index} group={group} />
+                ))}
+              </div>
+            </ScrollArea>
+          </TabsContent>
+        ))}
+      </Tabs>
+    </div>
+  )
+}
+
+function PanelGroupCard({ group }: { group: PanelGroup }) {
+  if (group.kind === "rows") {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>{group.title}</CardTitle>
+          {group.description ? (
+            <CardDescription>{group.description}</CardDescription>
+          ) : null}
+        </CardHeader>
+        <CardContent className="flex flex-col">
+          {group.rows.map((row, index) => (
+            <React.Fragment key={row.id}>
+              {index > 0 ? <Separator /> : null}
+              <div className="flex items-center justify-between gap-3 py-2.5">
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="truncate font-mono text-xs">
+                    {row.title}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {row.meta}
+                  </span>
+                </div>
+                {row.badge ? (
+                  <Badge
+                    variant={row.badge === "Error" ? "destructive" : "secondary"}
+                    className="shrink-0"
+                  >
+                    {row.badge}
+                  </Badge>
+                ) : null}
+              </div>
+            </React.Fragment>
+          ))}
+        </CardContent>
+      </Card>
+    )
+  }
+
+  if (group.kind === "danger") {
+    return (
+      <Card className="border-destructive/40">
+        <CardHeader>
+          <CardTitle className="text-destructive">{group.title}</CardTitle>
+          <CardDescription>{group.description}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2">
+          <p className="text-xs text-muted-foreground">
+            To confirm, type your email address:{" "}
+            <span className="font-medium text-foreground">{group.confirm}</span>
+          </p>
+          <Input
+            type="email"
+            placeholder={group.placeholder}
+            aria-label="Confirm email address"
+          />
+        </CardContent>
+        <CardFooter>
+          <Button variant="destructive">{group.action}</Button>
+        </CardFooter>
+      </Card>
+    )
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{group.title}</CardTitle>
+        {group.description ? (
+          <CardDescription>{group.description}</CardDescription>
+        ) : null}
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {group.fields.map((field) => (
+          <PanelFieldRow key={field.id} field={field} />
+        ))}
+      </CardContent>
+      {group.action ? (
+        <CardFooter>
+          <Button variant="secondary">{group.action}</Button>
+        </CardFooter>
+      ) : null}
+    </Card>
+  )
+}
+
+function PanelFieldRow({ field }: { field: PanelField }) {
+  if (field.kind === "switch") {
+    return (
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col gap-1">
+          <Label htmlFor={field.id}>{field.label}</Label>
+          {field.description ? (
+            <p className="text-xs text-muted-foreground">{field.description}</p>
+          ) : null}
+        </div>
+        <Switch id={field.id} defaultChecked={field.checked} />
+      </div>
+    )
+  }
+
+  if (field.kind === "readonly") {
+    return (
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={field.id}>{field.label}</Label>
+        <Input
+          id={field.id}
+          readOnly
+          defaultValue={field.value}
+          className="font-mono text-muted-foreground"
+        />
+        {field.description ? (
+          <p className="text-xs text-muted-foreground">{field.description}</p>
+        ) : null}
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={field.id}>{field.label}</Label>
+      <Input
+        id={field.id}
+        type={field.kind}
+        defaultValue={field.value}
+        placeholder={field.placeholder}
+      />
+      {field.description ? (
+        <p className="text-xs text-muted-foreground">{field.description}</p>
+      ) : null}
+    </div>
+  )
+}

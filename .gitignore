@@ -1,9 +1,9 @@
+# Python
 .venv/
 workspace/.venv/
 __pycache__/
 .pytest_cache/
 *.egg-info/
-.env
 mcp/.env
 .workspace-data/
 
@@ -13,3 +13,42 @@ mcp/.env
 
 # Local Terraform templates and state
 infra/nginx/
+
+# Node dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# Testing
+/coverage
+
+# Next.js
+/.next/
+/out/
+
+# Production
+/build
+
+# Misc
+*.pem
+
+# Debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Env files
+.env*
+
+# Vercel
+.vercel
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts

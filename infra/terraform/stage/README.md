@@ -74,14 +74,17 @@ S3 remains private, encrypted, versioned, and accessible only through task IAM
 roles. Enable CloudTrail S3 data events and CloudWatch alarms before production.
 
 
-## SQLite Bridge
+## Database Bridge
 
 Create the fixed Secrets Manager JSON secret `stage-web-vibe-bridge` before
-planning. It needs one key:
+planning. It needs these keys:
 
 ```json
 {
-  "SQLITE_MANAGER_API_TOKEN": "a-long-random-shared-token"
+  "SQLITE_MANAGER_API_TOKEN": "a-long-random-shared-token",
+  "NEON_API_KEY": "neon-api-key",
+  "NEON_REGION_ID": "aws-us-east-2",
+  "NEON_ORG_ID": "org-optional"
 }
 ```
 
@@ -92,6 +95,7 @@ SQLITE_MANAGER_URL=https://your-alb-dns-name
 SQLITE_MANAGER_API_TOKEN=a-long-random-shared-token
 ```
 
-The `bridge` ECS task runs on the dedicated ECS-optimised EC2 instance. Its
-SQLite files live on a separately managed encrypted EBS volume. The task is
-restarted during deployments without replacing that EBS volume.
+The `bridge` ECS task runs on the dedicated ECS-optimised EC2 instance. It owns
+both SQLite and Neon Postgres execution. SQLite files live on a separately
+managed encrypted EBS volume. The task is restarted during deployments without
+replacing that EBS volume.

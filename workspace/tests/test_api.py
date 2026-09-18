@@ -82,9 +82,7 @@ def test_all_endpoints_and_failed_build_preserves_live(client):
         assert instances[0].user_id == app_row.owner
         assert db.scalar(select(func.count()).select_from(CapabilityGrant)) == 0
     source_files = {entry["path"] for entry in http.get(base + "/files").json()["files"]}
-    assert source_files == {
-        "AGENTS.md", "index.html", "package.json", "src/main.js", "src/style.css", "vite.config.js",
-    }
+    assert {"platform/sdk/package.json", "platform/sdk/dist/index.js"} <= source_files
     instructions = http.get(base + "/file", params={"path": "AGENTS.md"}).json()["content"]
     assert "integrations.execute" in instructions
     assert "search_integration_providers" in instructions

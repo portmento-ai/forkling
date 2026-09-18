@@ -129,10 +129,23 @@ export default function AppSandbox({ appId, appUrl, databaseDialect }: Props) {
         const message = payload && typeof payload === "object" && typeof (payload as { error?: unknown }).error === "string"
           ? (payload as { error: string }).error
           : "Database query failed.";
+        console.error("Forkling database request failed", {
+          appId,
+          requestId: request.id,
+          status: response.status,
+          message,
+        });
+        setStatus("Database request failed");
         return failure(request.id, "DATABASE_QUERY_FAILED", message);
       }
       return { type: "forkling:bridge:response", id: request.id, ok: true, result: payload };
-    } catch {
+    } catch (error) {
+      console.error("Forkling database bridge is unreachable", {
+        appId,
+        requestId: request.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      setStatus("Database service unavailable");
       return failure(request.id, "DATABASE_UNAVAILABLE", "Database service is unavailable.");
     }
   }, [appId]);

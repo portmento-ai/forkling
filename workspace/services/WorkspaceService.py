@@ -23,6 +23,7 @@ from workspace.repositories.BuildRepository import BuildRepository
 from workspace.repositories.UserAppRepository import UserAppRepository
 from workspace.services.ArtifactService import ArtifactService
 from workspace.services.FileService import FileService
+from workspace.services.BridgeDatabaseService import BridgeDatabaseService, BridgeDatabaseError
 from workspace.services.PublishedBuildStore import PublishedBuildStore
 
 
@@ -39,6 +40,7 @@ class WorkspaceService:
         os.chmod(self.private, 0o700)
         self.published_builds = PublishedBuildStore(config)
         self.sdk_source = Path(__file__).resolve().parents[2] / "packages" / "sdk"
+        self.bridge_database = BridgeDatabaseService(config)
 
     def _path(self, app_id):
         path = self.root / str(UUID(str(app_id)))
@@ -90,19 +92,30 @@ class WorkspaceService:
         path = self._path(app_id)
         if path.exists():
             raise HTTPException(409, "App directory exists without metadata; operator recovery required")
-        path.mkdir(mode=0o711)
-        (path / "source").mkdir(mode=0o700)
-        (path / "builds").mkdir(mode=0o755)
-        files = FileService(path / "source", self.config)
-        self._install_sdk(path / "source")
-        files.write("package.json", json.dumps({"name": f"app-{app_id}", "private": True,
+        neon_project_id = neon_connection_uri = None
+        if collaborative:
+            try:
+                neon_project_id, neon_connection_uri = self.bridge_database.provision_postgres(app_id)
+            except BridgeDatabaseError as error:
+                raise HTTPException(503, str(error)) from error
+        try:
+            path.mkdir(mode=0o711)
+            (path / "source").mkdir(mode=0o700)
+            (path / "builds").mkdir(mode=0o755)
+            files = FileService(path / "source", self.config)
+            self._install_sdk(path / "source")
+            files.write("package.json", json.dumps({"name": f"app-{app_id}", "private": True,
                     "version": "0.0.0", "type": "module",
                     "scripts": {"dev": "vite", "build": "vite build", "preview": "vite preview"},
                     "dependencies": {"@forkling/sdk": "file:./platform/sdk"},
                     "devDependencies": {"vite": "^7.0.0"}}, indent=2) + "\n")
-        files.write("AGENTS.md", """# Forkling app instructions
+            files.write("AGENTS.md", """# Forkling app instructions
 
 This is a generated Vite app running inside the Forkling sandbox.
+
+`platform/sdk` is Forkling's bundled local SDK. It is visible so you can
+inspect it if needed, but do not edit, move, or delete it. Import it only as
+`@forkling/sdk`.
 
 ## Database mode
 
@@ -114,13 +127,15 @@ in the same app and need shared data alongside their own private data, such as
 a kanban board or family planner. This choice determines the app database:
 personal apps use SQLite; collaborative apps use PostgreSQL.
 
-Use Kysely through `@forkling/sdk`; do not select a database dialect or pass
-database IDs or credentials. Forkling selects the correct dialect.
+Use the generated `src/database.ts` helper rather than creating Kysely during
+module import. Its `getDb()` function waits for Forkling's trusted iframe
+Bridge. Do not select a database dialect or pass database IDs or credentials.
+Forkling selects the correct dialect.
 
 ```js
-import { createDb } from "@forkling/sdk";
+import { getDb } from "./database.ts";
 
-const db = createDb();
+const db = await getDb();
 ```
 
 Only create a database when the app needs persistent data. Use
@@ -157,33 +172,68 @@ Use its returned action slug and input schema exactly.
 Never include app IDs, user IDs, access tokens, provider credentials, database
 credentials, or Composio identifiers in SDK calls.
 """)
-        files.write("index.html", '<!doctype html>\n<html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>New app</title></head><body><div id="app"></div><script type="module" src="/src/main.js"></script></body></html>\n')
+            files.write("index.html", '<!doctype html>\n<html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>New app</title></head><body><div id="app"></div><script type="module" src="/src/main.js"></script></body></html>\n')
         # Builds are served below /<app_id>/, so asset URLs must be relative
         # instead of Vite's default absolute /assets/... URLs.
-        files.write("vite.config.js", 'import { defineConfig } from "vite";\n\nexport default defineConfig({ base: "./" });\n')
-        files.write("src/main.js", 'import "./style.css";\ndocument.querySelector("#app").textContent = "Hello, world!";\n')
-        files.write("src/style.css", 'body { font-family: system-ui, sans-serif; margin: 3rem; }\n')
-        user_app = UserApp(
-            uuid=app_id, owner=owner.id, name=name,
-            database_mode="collaborative" if collaborative else "personal",
-        )
-        db_session.add(user_app)
-        db_session.flush()
-        db_session.add(AppUserInstance(app_id=user_app.id, user_id=owner.id))
-        return self._app_json(user_app, db_session)
+            files.write("vite.config.js", 'import { defineConfig } from "vite";\n\nexport default defineConfig({ base: "./" });\n')
+            files.write("src/main.js", 'import "./style.css";\ndocument.querySelector("#app").textContent = "Hello, world!";\n')
+            files.write("src/style.css", 'body { font-family: system-ui, sans-serif; margin: 3rem; }\n')
+            user_app = UserApp(
+                uuid=app_id, owner=owner.id, name=name,
+                database_mode="collaborative" if collaborative else "personal",
+                neon_project_id=neon_project_id, neon_connection_uri=neon_connection_uri,
+            )
+            db_session.add(user_app)
+            db_session.flush()
+            db_session.add(AppUserInstance(app_id=user_app.id, user_id=owner.id))
+            return self._app_json(user_app, db_session)
+        except Exception:
+            if path.exists():
+                shutil.rmtree(path)
+            if neon_project_id:
+                self.bridge_database.delete_postgres(neon_project_id)
+            raise
 
     def _install_sdk(self, source: Path) -> None:
         """Copy the built local SDK so the app can install its file dependency."""
         if not (self.sdk_source / "package.json").is_file() or not (self.sdk_source / "dist").is_dir():
             raise HTTPException(503, "Forkling SDK artifact is unavailable")
-        destination = source / "platform" / "sdk"
-        destination.mkdir(parents=True, mode=0o700)
+        platform = source / "platform"
+        destination = platform / "sdk"
+        if (platform.exists() and (platform.is_symlink() or not platform.is_dir())) or (
+            destination.exists() and (destination.is_symlink() or not destination.is_dir())
+        ):
+            raise HTTPException(400, "Invalid bundled SDK directory")
+        destination.mkdir(parents=True, exist_ok=True, mode=0o700)
         shutil.copy2(self.sdk_source / "package.json", destination / "package.json")
-        shutil.copytree(self.sdk_source / "dist", destination / "dist")
+        shutil.copytree(self.sdk_source / "dist", destination / "dist", dirs_exist_ok=True)
+
+    @staticmethod
+    def _snapshot_sdk(archive, source: Path) -> None:
+        sdk = source / "platform" / "sdk"
+        if sdk.is_symlink() or not sdk.is_dir():
+            raise HTTPException(400, "Invalid bundled SDK directory")
+        for path in sdk.rglob("*"):
+            if path.is_symlink() or not path.is_file():
+                if path.is_dir() and not path.is_symlink():
+                    continue
+                raise HTTPException(400, "Invalid bundled SDK file")
+            info = archive.gettarinfo(str(path), arcname=path.relative_to(source).as_posix())
+            info.uid = info.gid = info.mtime = 0
+            info.uname = info.gname = ""
+            info.mode = 0o644
+            with path.open("rb") as stream:
+                archive.addfile(info, stream)
 
     @transactional
     def get_user_app(self, user_id, app_id, db_session: Session = None):
-        return self._app_json(UserAppRepository(user_id, db_session).safe_get_by_uuid(app_id), db_session)
+        user_app = UserAppRepository(user_id, db_session).safe_get_by_uuid(app_id)
+        if user_app.database_mode == "collaborative" and not user_app.neon_connection_uri:
+            try:
+                user_app.neon_project_id, user_app.neon_connection_uri = self.bridge_database.provision_postgres(user_app.uuid)
+            except BridgeDatabaseError as error:
+                raise HTTPException(503, str(error)) from error
+        return self._app_json(user_app, db_session)
 
     @transactional
     def file_operation(self, user_id, app_id, operation, db_session: Session = None, **kwargs):
@@ -222,6 +272,10 @@ credentials, or Composio identifiers in SDK calls.
         source = self._path(app_id) / "source"
         if source.is_symlink() or not source.is_dir():
             raise HTTPException(409, "Invalid source directory")
+        # Existing apps were created with older SDK artifacts. Refresh the local
+        # file dependency immediately before each snapshot so imports added by
+        # generated code always resolve in the microVM.
+        self._install_sdk(source)
         files = FileService(source, self.config)
         snapshot = staging / "source.tar"
         with tarfile.open(snapshot, "w", format=tarfile.USTAR_FORMAT) as archive:
@@ -233,6 +287,7 @@ credentials, or Composio identifiers in SDK calls.
                 info.mode = 0o644
                 with path.open("rb") as stream:
                     archive.addfile(info, stream)
+            self._snapshot_sdk(archive, source)
         with snapshot.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         build = Build(user_id=user_id, app_id=user_app.id, revision=user_app.next_revision,

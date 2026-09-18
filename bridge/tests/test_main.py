@@ -47,3 +47,39 @@ def test_read_only_multi_statement_and_schema(tmp_path, monkeypatch):
     assert len(response.json()["results"]) == 2
     assert client.post(f"{base}/queries", headers=headers(), json={"sql": "delete from tasks", "mode": "read"}).status_code == 400
     assert client.get(f"{base}/schema", headers=headers()).json() == [{"name": "tasks", "columns": [{"name": "id", "type": "INTEGER", "notNull": False, "primaryKey": True}, {"name": "done", "type": "boolean", "notNull": False, "primaryKey": False}]}]
+
+
+def test_provisions_neon_project_for_collaborative_app(monkeypatch):
+    import bridge.main as manager
+
+    captured = {}
+
+    def neon_request(method, path, **kwargs):
+        captured.update({"method": method, "path": path, **kwargs})
+        return {"project": {"id": "rapid-river-123"}, "connection_uris": [{"connection_uri": "postgresql://user:secret@ep.example.neon.tech/neondb"}]}
+
+    monkeypatch.setattr(manager, "neon_request", neon_request)
+    response = TestClient(app).post("/internal/postgres/v1/apps/00000000-0000-4000-8000-000000000001/database", headers=headers())
+    assert response.status_code == 200
+    assert response.json() == {"projectId": "rapid-river-123", "connectionUri": "postgresql://user:secret@ep.example.neon.tech/neondb"}
+    assert captured["method"] == "POST"
+    assert captured["path"] == "/projects"
+
+
+def test_reads_postgres_schema_from_bridge_query(monkeypatch):
+    import bridge.main as manager
+
+    monkeypatch.setattr(manager, "postgres_query", lambda request: manager.StatementResult(
+        rows=[
+            {"table_name": "cards", "column_name": "id", "data_type": "text", "is_nullable": "NO", "primary_key": True},
+            {"table_name": "cards", "column_name": "title", "data_type": "text", "is_nullable": "NO", "primary_key": False},
+        ],
+        rowCount=2,
+        command="SELECT",
+    ))
+    response = TestClient(app).post("/internal/postgres/v1/schema", headers=headers(), json={"connectionUri": "postgresql://user:secret@ep.example.neon.tech/neondb"})
+    assert response.status_code == 200
+    assert response.json() == [{"name": "cards", "columns": [
+        {"name": "id", "type": "text", "notNull": True, "primaryKey": True},
+        {"name": "title", "type": "text", "notNull": True, "primaryKey": False},
+    ]}]

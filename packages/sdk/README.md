@@ -3,12 +3,13 @@
 Framework-independent client SDK for generated Forkling applications.
 
 ```ts
-import { createDb, functions, integrations } from "@forkling/sdk";
+import { createDb, functions, integrations, waitForForklingBridge } from "@forkling/sdk";
 
 type Database = {
   tasks: { id: number; title: string };
 };
 
+await waitForForklingBridge();
 const db = createDb<Database>();
 const tasks = await db.selectFrom("tasks").selectAll().execute();
 
@@ -28,7 +29,7 @@ connection or app-specific permission in its trusted parent UI. The generated
 app sees only the final result or a structured Bridge error.
 
 
-`createDb()` returns Kysely. Forkling chooses SQLite for personal apps and
+`createDb()` returns Kysely after `waitForForklingBridge()` resolves. Forkling chooses SQLite for personal apps and
 PostgreSQL for collaborative apps through the trusted parent-to-iframe bootstrap;
 generated code never receives database credentials or chooses the dialect.
 Database query routing and transactions are not available yet.

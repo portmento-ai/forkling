@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     db_port: int = Field(validation_alias="db_port", ge=1, le=65535)
     db_name: str = Field(validation_alias="db_name")
 
+    bridge_url: str | None = Field(default=None, validation_alias="BRIDGE_URL")
+    bridge_api_token: SecretStr | None = Field(default=None, validation_alias="BRIDGE_API_TOKEN")
+
     @property
     def database_url(self) -> URL:
         return URL.create(

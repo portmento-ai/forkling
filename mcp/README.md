@@ -32,9 +32,10 @@ All existing-app tools require an `app_id` argument. The server verifies the bea
 
 `create_user_app` is available on the same endpoint. It accepts `name`, then returns a generated `app_id` for the authenticated user.
 
-For personal apps that need persistent data, call `create_database` before
-`execute_sql`, `query_database`, or generated-app `createDb()` calls. It creates
-the app user's SQLite database and its generated `src/database.ts` Kysely helper.
+Call `create_database` before database tools or generated-app `createDb()`
+calls. For personal apps, it creates that user's SQLite database. Collaborative
+apps receive their shared Neon Postgres database at app creation; this tool
+generates the typed `src/database.ts` Kysely helper for either mode.
 
 The SDK publishes RFC 9728 Protected Resource Metadata at:
 

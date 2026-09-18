@@ -1,6 +1,7 @@
 """Private SQLite database manager for Forkling personal apps."""
 
 import base64
+import logging
 import os
 import re
 import secrets
@@ -16,9 +17,16 @@ from uuid import UUID
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
+import httpx
+import psycopg
+from psycopg.rows import dict_row
+from psycopg import RawCursor
 
 DATABASE_ROOT = Path(os.environ.get("SQLITE_MANAGER_ROOT", "/data/sqlite")).resolve()
 DATABASE_TOKEN = os.environ.get("SQLITE_MANAGER_API_TOKEN")
+NEON_API_KEY = os.environ.get("NEON_API_KEY")
+NEON_REGION_ID = os.environ.get("NEON_REGION_ID")
+NEON_ORG_ID = os.environ.get("NEON_ORG_ID")
 MAX_SQL_BYTES = 100_000
 QUERY_TIMEOUT_SECONDS = 90
 MAX_QUERY_ROWS = 10_000
@@ -26,6 +34,7 @@ FORBIDDEN_SQL = re.compile(r"\b(?:attach|detach|load_extension)\b|\bvacuum\s+int
 READ_ONLY_SQL = re.compile(r"^\s*(?:select|explain)\b", re.IGNORECASE)
 security = HTTPBearer(auto_error=False)
 locks: defaultdict[Path, threading.Lock] = defaultdict(threading.Lock)
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Forkling SQLite Manager")
 
@@ -62,6 +71,19 @@ class Table(BaseModel):
 
 class CreateDatabaseResponse(BaseModel):
     created: bool
+
+
+class NeonDatabaseResponse(BaseModel):
+    projectId: str
+    connectionUri: str
+
+
+class PostgresQueryRequest(QueryRequest):
+    connectionUri: str = Field(min_length=1, max_length=2_000)
+
+
+class PostgresSchemaRequest(BaseModel):
+    connectionUri: str = Field(min_length=1, max_length=2_000)
 
 
 def verify_service_token(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security)]) -> None:
@@ -140,6 +162,94 @@ def quoted_identifier(value: str) -> str:
     return '"' + value.replace('"', '""') + '"'
 
 
+def neon_request(method: str, path: str, **kwargs) -> dict:
+    if not NEON_API_KEY or not NEON_REGION_ID:
+        raise HTTPException(503, "Neon is not configured")
+    try:
+        response = httpx.request(method, f"https://console.neon.tech/api/v2{path}", headers={"Authorization": f"Bearer {NEON_API_KEY}"}, timeout=30, **kwargs)
+    except httpx.HTTPError as error:
+        raise HTTPException(503, "Neon is unavailable") from error
+    if response.is_error:
+        message = "Neon rejected the request"
+        try:
+            error = response.json()
+            if isinstance(error, dict):
+                for key in ("message", "detail", "error"):
+                    if isinstance(error.get(key), str):
+                        message = error[key]
+                        break
+        except ValueError:
+            pass
+        logger.warning("Neon API request failed: status=%s path=%s message=%s", response.status_code, path, message)
+        raise HTTPException(503, f"Neon request failed ({response.status_code}): {message}")
+    try:
+        payload = response.json()
+    except ValueError as error:
+        raise HTTPException(503, "Neon returned an invalid response") from error
+    if not isinstance(payload, dict):
+        raise HTTPException(503, "Neon returned an invalid response")
+    return payload
+
+
+def postgres_query(request: PostgresQueryRequest) -> StatementResult:
+    if not request.connectionUri.startswith("postgres"):
+        raise HTTPException(422, "Invalid PostgreSQL connection URI")
+    if request.mode == "read" and not READ_ONLY_SQL.match(request.sql):
+        raise HTTPException(400, "query_database accepts only SELECT or EXPLAIN statements")
+    if FORBIDDEN_SQL.search(request.sql):
+        raise HTTPException(400, "This PostgreSQL statement is not allowed")
+    try:
+        with psycopg.connect(request.connectionUri, connect_timeout=10, options="-c statement_timeout=90000") as connection:
+            connection.autocommit = request.no_transaction
+            with RawCursor(connection, row_factory=dict_row) as cursor:
+                cursor.execute(request.sql, request.parameters)
+                command = request.sql.lstrip().split(None, 1)[0].upper()
+                if cursor.description is None:
+                    return StatementResult(rows=[], rowCount=max(cursor.rowcount, 0), command=command)
+                rows = cursor.fetchmany(MAX_QUERY_ROWS + 1)
+                return StatementResult(rows=rows[:MAX_QUERY_ROWS], rowCount=min(len(rows), MAX_QUERY_ROWS), command=command, truncated=len(rows) > MAX_QUERY_ROWS)
+    except psycopg.Error as error:
+        raise HTTPException(400, f"PostgreSQL query failed: {error}") from error
+
+
+def postgres_schema(connection_uri: str) -> list[Table]:
+    request = PostgresQueryRequest(
+        connectionUri=connection_uri,
+        sql="""
+            select columns.table_name, columns.column_name, columns.data_type,
+                   columns.is_nullable,
+                   exists (
+                     select 1
+                     from information_schema.table_constraints constraints
+                     join information_schema.key_column_usage key_columns
+                       on constraints.constraint_name = key_columns.constraint_name
+                      and constraints.table_schema = key_columns.table_schema
+                     where constraints.constraint_type = 'PRIMARY KEY'
+                       and constraints.table_schema = columns.table_schema
+                       and constraints.table_name = columns.table_name
+                       and key_columns.column_name = columns.column_name
+                   ) as primary_key
+            from information_schema.columns columns
+            where columns.table_schema = 'public'
+            order by columns.table_name, columns.ordinal_position
+        """,
+        mode="read",
+    )
+    rows = postgres_query(request).rows
+    tables: dict[str, list[Column]] = {}
+    for row in rows:
+        table_name = row["table_name"]
+        if not isinstance(table_name, str):
+            continue
+        tables.setdefault(table_name, []).append(Column(
+            name=str(row["column_name"]),
+            type=str(row["data_type"]),
+            notNull=row["is_nullable"] == "NO",
+            primaryKey=bool(row["primary_key"]),
+        ))
+    return [Table(name=name, columns=columns) for name, columns in tables.items()]
+
+
 @app.get("/internal/sqlite/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -153,6 +263,42 @@ def create_database(app_id: UUID, user_id: UUID, _: Annotated[None, Depends(veri
         with database_connection(path, create=True):
             pass
     return CreateDatabaseResponse(created=created)
+
+
+@app.post("/internal/postgres/v1/apps/{app_id}/database", response_model=NeonDatabaseResponse)
+def create_postgres_database(app_id: UUID, _: Annotated[None, Depends(verify_service_token)]) -> NeonDatabaseResponse:
+    payload = {"project": {"name": f"forkling-{app_id}", "region_id": NEON_REGION_ID}}
+    if NEON_ORG_ID:
+        payload["org_id"] = NEON_ORG_ID
+    result = neon_request("POST", "/projects", json=payload)
+    project = result.get("project")
+    connection_uris = result.get("connection_uris")
+    if not isinstance(project, dict) or not isinstance(project.get("id"), str):
+        raise HTTPException(503, "Neon returned an invalid project response")
+    if not isinstance(connection_uris, list) or not connection_uris or not isinstance(connection_uris[0], dict):
+        raise HTTPException(503, "Neon did not return a connection URI")
+    connection_uri = connection_uris[0].get("connection_uri")
+    if not isinstance(connection_uri, str) or not connection_uri.startswith("postgres"):
+        raise HTTPException(503, "Neon returned an invalid connection URI")
+    return NeonDatabaseResponse(projectId=project["id"], connectionUri=connection_uri)
+
+
+@app.delete("/internal/postgres/v1/projects/{project_id}")
+def delete_postgres_database(project_id: str, _: Annotated[None, Depends(verify_service_token)]) -> dict[str, bool]:
+    neon_request("DELETE", f"/projects/{project_id}")
+    return {"deleted": True}
+
+
+@app.post("/internal/postgres/v1/queries", response_model=StatementResult)
+def execute_postgres_query(request: PostgresQueryRequest, _: Annotated[None, Depends(verify_service_token)]) -> StatementResult:
+    return postgres_query(request)
+
+
+@app.post("/internal/postgres/v1/schema", response_model=list[Table])
+def get_postgres_schema(request: PostgresSchemaRequest, _: Annotated[None, Depends(verify_service_token)]) -> list[Table]:
+    if not request.connectionUri.startswith("postgres"):
+        raise HTTPException(422, "Invalid PostgreSQL connection URI")
+    return postgres_schema(request.connectionUri)
 
 
 @app.post("/internal/sqlite/v1/apps/{app_id}/users/{user_id}/queries", response_model=StatementResult | MultiQueryResponse)

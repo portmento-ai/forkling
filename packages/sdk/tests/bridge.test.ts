@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { BridgeClient, BridgeRpcError, initializeForklingBridge, resetForklingBridgeForTesting } from "../src/bridge/client.js";
+import { BridgeClient, BridgeRpcError, initializeForklingBridge, resetForklingBridgeForTesting, waitForForklingBridge } from "../src/bridge/client.js";
 import { createDb } from "../src/db/index.js";
 
 type TasksDatabase = { tasks: { id: number; title: string } };
@@ -47,6 +47,14 @@ async function waitForRequest(port: FakePort): Promise<BridgeRequest> {
 test("fails clearly when a database client is created before Bridge initialization", () => {
   resetForklingBridgeForTesting();
   assert.throws(() => createDb(), /Forkling SDK is not initialized/);
+});
+
+test("waits for trusted Bridge initialization", async () => {
+  resetForklingBridgeForTesting();
+  const waiting = waitForForklingBridge();
+  initializeForklingBridge(asMessagePort(new FakePort()), { databaseDialect: "sqlite" });
+  await waiting;
+  resetForklingBridgeForTesting();
 });
 
 test("correlates out-of-order Bridge responses and surfaces structured errors", async () => {

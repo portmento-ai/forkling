@@ -10,6 +10,7 @@ sync_current_builds() {
     --exclude "*" \
     --include "*/current/*" \
     --include "*/current/*/*" \
+    --exact-timestamps \
     --delete
 }
 

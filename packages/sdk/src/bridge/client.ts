@@ -83,11 +83,22 @@ export class BridgeClient {
 
 let activeBridge: BridgeClient | undefined;
 let bootstrapInstalled = false;
+let resolveInitialization: (() => void) | undefined;
+let initialization = new Promise<void>((resolve) => {
+  resolveInitialization = resolve;
+});
 
 /** Called by Forkling's iframe bootstrap after it receives the transferred port. */
 export function initializeForklingBridge(port: MessagePort, metadata: BridgeConnectionMetadata): void {
   if (activeBridge) throw new Error("Forkling Bridge has already been initialized.");
   activeBridge = new BridgeClient(port, metadata.databaseDialect);
+  resolveInitialization?.();
+  resolveInitialization = undefined;
+}
+
+/** Wait until Forkling's trusted parent has transferred the Bridge MessagePort. */
+export function waitForForklingBridge(): Promise<void> {
+  return activeBridge ? Promise.resolve() : initialization;
 }
 
 export function getForklingBridge(): BridgeClient {
@@ -124,4 +135,7 @@ export function installForklingBridgeBootstrap(): void {
 export function resetForklingBridgeForTesting(): void {
   activeBridge?.close();
   activeBridge = undefined;
+  initialization = new Promise<void>((resolve) => {
+    resolveInitialization = resolve;
+  });
 }

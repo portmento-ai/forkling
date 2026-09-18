@@ -18,6 +18,10 @@ Migration 1 creates the schema from scratch. User email and name are required.
 
 Database settings always load from `workspace/.env`: `db_user`, `db_password`, `db_host`, and `db_name` (`vibesdb` locally). `db_port` defaults to `5432`. Environment variables override `.env` values. The service can be launched from either the project root or the `workspace/` directory.
 
+## Collaborative Neon databases
+
+Set `BRIDGE_URL` and `BRIDGE_API_TOKEN` on the Workspace service to enable collaborative apps. The Database Bridge owns Neon provisioning and query execution; Workspace stores only the app's Neon project reference and connection URI. Configure `NEON_API_KEY`, `NEON_REGION_ID`, and optionally `NEON_ORG_ID` on the Database Bridge itself.
+
 With the API stopped and `WORKSPACE_ROOT` and `WORKSPACE_API_TOKEN` also configured:
 
 ```bash

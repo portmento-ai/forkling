@@ -1,8 +1,9 @@
-# Forkling SQLite manager
+# Forkling Database Bridge
 
-Private data-plane service for personal Forkling apps. It stores one SQLite
-file per `{app_id, user_id}` beneath `SQLITE_MANAGER_ROOT` and accepts requests
-only from the trusted Bridge with `SQLITE_MANAGER_API_TOKEN`.
+Private data-plane service for Forkling apps. Personal apps store one SQLite
+file per `{app_id, user_id}` beneath `SQLITE_MANAGER_ROOT`; collaborative apps
+receive a dedicated Neon Postgres project. It accepts requests only from
+trusted Forkling services with `SQLITE_MANAGER_API_TOKEN`.
 
 ```bash
 SQLITE_MANAGER_API_TOKEN=local-dev-token \

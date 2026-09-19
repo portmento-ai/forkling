@@ -4,4 +4,6 @@ PyJWT>=2.9,<3
 httpx>=0.28,<1
 SQLAlchemy>=2.0,<3
 psycopg[binary]>=3.2,<4
-pydantic-settings>=2.7,<3
+pydantic-settings>=2.10,<3
+boto3>=1.42,<2
+mypy-boto3-secretsmanager>=1.42,<2

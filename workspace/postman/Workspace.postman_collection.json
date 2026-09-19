@@ -590,10 +590,10 @@
                 "builds"
               ]
             },
-            "description": "Requires a working Smol microVM runtime. Builds synchronously; set Postman request timeout to 360000 ms or higher. Creates a version without activation. Set activate=true to publish immediately.",
+            "description": "Requires a working Smol microVM runtime. Builds synchronously and activates the published version; set Postman request timeout to 360000 ms or higher. Set activate=false only when you intend to activate the revision separately.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"activate\": false\n}",
+              "raw": "{\n  \"activate\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"

@@ -8,6 +8,7 @@ COPY bridge/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt \
     && useradd --create-home --uid 10003 bridge
 COPY bridge /app/bridge
+COPY shared_settings.py /app/shared_settings.py
 RUN mkdir /data \
     && chown bridge:bridge /data
 USER bridge

@@ -29,10 +29,9 @@ workspace/.venv/bin/python -m workspace.database.migrate
 workspace/.venv/bin/uvicorn workspace.api.main:app --reload --port 8000
 ```
 
-In ECS, `source/` stays on EFS. Successful revisions are stored in S3 under
-`apps/<app_id>/builds/<revision>/`; activation copies the revision to
-`apps/<app_id>/current/`. Nginx only reads the current prefix. PostgreSQL still
-records the selected version.
+In ECS, `source/` stays on EFS. Set `WORKSPACE_PUBLISH_DESTINATION` to select
+where successful builds go: `s3` (the existing S3/Nginx path), `cloudflare`, or
+`local` for development. PostgreSQL records every selected version.
 
 Use http://localhost:8000/docs with the bearer service token and a UUID `X-User-ID`. The API key is the only authorization check; the user ID is retained as metadata and is not used to authorize app access. Do not expose the service token to app users.
 
@@ -86,8 +85,21 @@ SMOL_CLOUD_TOKEN=smk_your_token
 `SMOL_TARGET` defaults to `local`. Cloud credentials are passed only to the
 short-lived SDK worker and are never written to build staging files.
 
-Set `WORKSPACE_PUBLISHED_BUILDS_BUCKET` in ECS to publish activated builds to
-S3. `WORKSPACE_PUBLISHED_BUILDS_PREFIX` defaults to `apps`.
+For S3, set `WORKSPACE_PUBLISHED_BUILDS_BUCKET`; its prefix defaults to `apps`.
+
+For Cloudflare Workers direct upload, set:
+
+```dotenv
+WORKSPACE_PUBLISH_DESTINATION=cloudflare
+CLOUDFLARE_ACCOUNT_ID=...
+CLOUDFLARE_API_TOKEN=...
+CLOUDFLARE_WORKERS_SUBDOMAIN=your-account-subdomain
+```
+
+Each app receives a Worker named `forkling-app-<app UUID>`. A successful build
+creates an immutable Worker version; activation promotes that version. The
+worker serves the static artifact, sends `Access-Control-Allow-Origin: *`, and
+does not cache HTML so a new `index.html` cannot reference a stale bundle.
 
 Apply `database/migrations/migration_2.sql` through your normal schema process;
 the service does not run it automatically.

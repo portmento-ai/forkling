@@ -100,6 +100,7 @@ def test_all_endpoints_and_failed_build_preserves_live(client):
     assert built["status"] == "succeeded", built
     assert built["activated"] is True
     assert built["live_url"] == f"{settings.public_base_url.rstrip('/')}/{app_id}/"
+    assert http.get(base).json()["live_url"] == built["live_url"]
     first_version = http.get(base).json()["current_version"]
     assert first_version is not None
     assert http.get("/builds/" + built["build_id"]).json()["source_sha256"] == built["source_sha256"]
@@ -108,6 +109,7 @@ def test_all_endpoints_and_failed_build_preserves_live(client):
     assert second["revision"] == 2
     assert http.get(base).json()["current_revision"] == 1
     assert http.post(base + "/activate", json={"revision": 2}).json()["current_revision"] == 2
+    assert http.get(base).json()["live_url"] == built["live_url"]
     assert http.post(base + "/activate", json={"revision": 1}).json()["current_revision"] == 1
     assert http.get(base).json()["current_version"] == first_version
 

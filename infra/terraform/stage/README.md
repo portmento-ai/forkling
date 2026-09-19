@@ -43,6 +43,7 @@ Secrets Manager secrets by their fixed names: `stage-web-vibe-workspace` and
   "MCP_OAUTH_ISSUER_URL": "...",
   "MCP_OAUTH_JWKS_URL": "...",
   "MCP_OAUTH_RESOURCE_URL": "https://your-domain/mcp",
+  "MCP_WEBAPP_URL": "https://your-domain",
   "MCP_OAUTH_REQUIRED_SCOPES": "workspace:access"
 }
 ```

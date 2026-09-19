@@ -41,3 +41,19 @@ def test_cloud_smol_settings_use_smol_environment_variables(tmp_path):
     )
     assert config.smol_target == "cloud"
     assert config.smol_cloud_token.get_secret_value() == "smk_test_token"
+
+
+def test_cloudflare_destination_requires_cloudflare_settings(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("db_user=app\ndb_password=password\ndb_host=localhost\ndb_port=5432\ndb_name=test_app\n")
+    try:
+        Settings(
+            _env_file=env,
+            api_token="test-token-that-is-long-enough",
+            public_base_url="https://apps.example.com",
+            publish_destination="cloudflare",
+        )
+    except ValueError as error:
+        assert "CLOUDFLARE_ACCOUNT_ID" in str(error)
+    else:
+        raise AssertionError("expected Cloudflare settings validation to fail")

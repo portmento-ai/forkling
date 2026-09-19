@@ -52,6 +52,8 @@ function isConnection(value: unknown): value is Connection {
 
 export default function AppSandbox({ appId, appUrl, databaseDialect }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const loadTimer = useRef<number | null>(null);
+  const bridgeConnected = useRef(false);
   const bridgePort = useRef<MessagePort | null>(null);
   const pending = useRef(new Map<string, PendingExecution>());
   const popupTimers = useRef(new Map<string, number>());
@@ -223,8 +225,11 @@ export default function AppSandbox({ appId, appUrl, databaseDialect }: Props) {
   }, [executeDatabase, executePending, overlay]);
 
   const connectBridge = useCallback(() => {
+    if (bridgeConnected.current) return;
     const target = frame.current?.contentWindow;
     if (!target) return;
+    bridgeConnected.current = true;
+    if (loadTimer.current !== null) window.clearTimeout(loadTimer.current);
     bridgePort.current?.close();
     const channel = new MessageChannel();
     bridgePort.current = channel.port1;
@@ -236,6 +241,23 @@ export default function AppSandbox({ appId, appUrl, databaseDialect }: Props) {
     target.postMessage({ type: BRIDGE_CONNECT_MESSAGE, databaseDialect }, "*", [channel.port2]);
     setStatus("App loaded");
   }, [databaseDialect, handleBridgeRequest]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(connectBridge, 1000);
+    return () => window.clearTimeout(timer);
+  }, [connectBridge]);
+
+  const handleFrameError = useCallback(() => {
+    if (loadTimer.current !== null) window.clearTimeout(loadTimer.current);
+    setStatus("App failed to load");
+  }, []);
+
+  useEffect(() => {
+    loadTimer.current = window.setTimeout(() => setStatus("App failed to load (iframe timeout)"), 10000);
+    return () => {
+      if (loadTimer.current !== null) window.clearTimeout(loadTimer.current);
+    };
+  }, [appUrl]);
 
   useEffect(() => {
     const onCallback = (event: MessageEvent<unknown>) => {
@@ -261,7 +283,7 @@ export default function AppSandbox({ appId, appUrl, databaseDialect }: Props) {
     <main className="sandbox-page">
       <p className="sandbox-status" aria-live="polite">{status}</p>
       <iframe ref={frame} className="app-frame" src={appUrl} title={`App ${appId}`}
-        sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" onLoad={connectBridge} />
+        sandbox="allow-scripts allow-same-origin allow-forms" referrerPolicy="no-referrer" onLoad={connectBridge} onError={handleFrameError} />
       {overlay && <div className="integration-overlay" role="dialog" aria-modal="true" aria-label="Integration permission">
         <section className="integration-dialog">
           {overlay.kind === "connection" ? <>

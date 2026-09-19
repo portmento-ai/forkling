@@ -1,0 +1,156 @@
+name: web-vibe-coding
+
+x-aws-profile: &aws-profile
+  AWS_PROFILE: ${AWS_PROFILE:-portmento}
+  AWS_REGION: ${AWS_REGION:-ap-southeast-2}
+  AWS_CONFIG_FILE: /run/aws/config
+  AWS_SHARED_CREDENTIALS_FILE: /run/aws/credentials
+  AWS_SDK_LOAD_CONFIG: "1"
+
+x-aws-mount: &aws-mount ${HOME}/.aws:/run/aws:ro
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: vibesdb
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d vibesdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  workspace:
+    build:
+      context: .
+      dockerfile: workspace/Dockerfile
+    # Host AWS credential files are commonly mode 0600; root is needed only
+    # inside this local Compose container to read the read-only bind mount.
+    user: "0:0"
+    environment:
+      <<: *aws-profile
+      VIBE_CONFIG_SOURCE: aws
+      AWS_SECRETS_MANAGER_SECRET_ID: ${WORKSPACE_SECRET_ID:-dev-web-vibe-workspace}
+      db_user: app
+      db_password: app
+      db_host: postgres
+      db_port: "5432"
+      db_name: vibesdb
+      WORKSPACE_ROOT: /data/projects
+      WORKSPACE_PUBLIC_BASE_URL: http://workspace:8004
+      WORKSPACE_PUBLISHED_BUILDS_BUCKET: stage-web-vibe-builds-578fab661b574c3f87ce53389b
+      WORKSPACE_PUBLISHED_BUILDS_PREFIX: apps
+      WORKSPACE_PUBLISH_DESTINATION: cloudflare
+      CLOUDFLARE_ACCOUNT_ID: f812c55ff37d16c79f36593ed4518fe5
+      CLOUDFLARE_WORKERS_SUBDOMAIN: forkling
+      CLOUDFLARE_WORKER_PREFIX: forkling-app
+      CLOUDFLARE_COMPATIBILITY_DATE: "2026-09-18"
+      SMOL_TARGET: cloud
+      SMOL_CLOUD_URL: https://api.smolmachines.com
+      BRIDGE_URL: http://bridge:8010
+    volumes:
+      - *aws-mount
+      - workspace-data:/data/projects
+    ports:
+      - "8004:8004"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8004/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+
+  bridge:
+    build:
+      context: .
+      dockerfile: bridge/Dockerfile
+    user: "0:0"
+    environment:
+      <<: *aws-profile
+      VIBE_CONFIG_SOURCE: aws
+      AWS_SECRETS_MANAGER_SECRET_ID: ${BRIDGE_SECRET_ID:-dev-web-vibe-bridge}
+      NEON_REGION_ID: aws-ap-southeast-2
+      SQLITE_MANAGER_ROOT: /data/sqlite
+      BRIDGE_HOST: 0.0.0.0
+      BRIDGE_PORT: "8010"
+    volumes:
+      - *aws-mount
+      - bridge-data:/data/sqlite
+    ports:
+      - "8010:8010"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/internal/sqlite/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mcp:
+    build:
+      context: .
+      dockerfile: mcp/Dockerfile
+    user: "0:0"
+    environment:
+      <<: *aws-profile
+      VIBE_CONFIG_SOURCE: aws
+      AWS_SECRETS_MANAGER_SECRET_ID: ${MCP_SECRET_ID:-dev-web-vibe-mcp}
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8001"
+      MCP_WORKSPACE_URL: http://workspace:8004
+      MCP_WEBAPP_URL: http://localhost:3000
+      MCP_SQLITE_MANAGER_URL: http://bridge:8010
+      MCP_OAUTH_ISSUER_URL: https://dashing-midge-163.clerk.accounts.dev
+      MCP_OAUTH_JWKS_URL: https://dashing-midge-163.clerk.accounts.dev/.well-known/jwks.json
+      MCP_OAUTH_RESOURCE_URL: http://localhost:8001/mcp
+      MCP_OAUTH_REQUIRED_SCOPES: workspace:access
+      db_host: postgres
+      db_user: app
+      db_password: app
+      db_port: "5432"
+      db_name: vibesdb
+    volumes:
+      - *aws-mount
+    ports:
+      - "8001:8001"
+    depends_on:
+      workspace:
+        condition: service_healthy
+      bridge:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('127.0.0.1', 8001), 2); s.close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  nginx:
+    profiles: [published]
+    build:
+      context: .
+      dockerfile: nginx/Dockerfile
+    user: "0:0"
+    environment:
+      <<: *aws-profile
+      PUBLISHED_BUILDS_BUCKET: ${PUBLISHED_BUILDS_BUCKET:-local-builds}
+      PUBLISHED_BUILDS_PREFIX: apps
+    volumes:
+      - *aws-mount
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres-data:
+  workspace-data:
+  bridge-data:

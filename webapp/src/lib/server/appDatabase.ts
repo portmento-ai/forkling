@@ -7,6 +7,7 @@ export type AppDatabaseDialect = "sqlite" | "postgres";
 export type AppDatabaseContext = {
   dialect: AppDatabaseDialect;
   forklingUserId: string;
+  liveUrl?: string;
   neonConnectionUri?: string;
 };
 
@@ -21,8 +22,8 @@ function database(): Pool {
 
 /** Resolve database mode and private storage identity for an authenticated app user. */
 export async function appDatabaseContext(appId: string, authSub: string): Promise<AppDatabaseContext | undefined> {
-  const result = await database().query<{ database_mode: string; user_uuid: string; neon_connection_uri: string | null }>(`
-    select a.database_mode, a.neon_connection_uri, u.uuid as user_uuid
+  const result = await database().query<{ database_mode: string; user_uuid: string; neon_connection_uri: string | null; live_url: string | null }>(`
+    select a.database_mode, a.neon_connection_uri, a.live_url, u.uuid as user_uuid
     from app a
     join app_user_instance instance on instance.app_id = a.id
     join "user" u on u.id = instance.user_id
@@ -34,6 +35,7 @@ export async function appDatabaseContext(appId: string, authSub: string): Promis
   return {
     dialect: row.database_mode === "collaborative" ? "postgres" : "sqlite",
     forklingUserId: row.user_uuid,
+    ...(row.live_url ? { liveUrl: row.live_url } : {}),
     ...(row.neon_connection_uri ? { neonConnectionUri: row.neon_connection_uri } : {}),
   };
 }

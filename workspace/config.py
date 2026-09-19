@@ -2,8 +2,10 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import AliasChoices, Field, SecretStr, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 from sqlalchemy import URL
+
+from shared_settings import customise_sources
 
 
 class Settings(BaseSettings):
@@ -12,6 +14,23 @@ class Settings(BaseSettings):
         env_file=Path(__file__).resolve().parent / ".env",
         extra="ignore",
     )
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls,
+        init_settings,
+        env_settings,
+        dotenv_settings,
+        file_secret_settings,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        return customise_sources(
+            settings_cls,
+            init_settings,
+            env_settings,
+            dotenv_settings,
+            file_secret_settings,
+        )
 
     db_user: str = Field(validation_alias="db_user")
     db_password: SecretStr = Field(validation_alias="db_password")
@@ -60,6 +79,10 @@ class Settings(BaseSettings):
         validation_alias="SMOL_CLOUD_URL",
     )
     build_image: str = "node:22-bookworm-slim"
+    publish_destination: Literal["local", "s3", "cloudflare"] = Field(
+        default="s3",
+        validation_alias=AliasChoices("WORKSPACE_PUBLISH_DESTINATION", "PUBLISH_DESTINATION"),
+    )
     published_builds_bucket: str | None = Field(
         default=None,
         validation_alias="WORKSPACE_PUBLISHED_BUILDS_BUCKET",
@@ -68,6 +91,11 @@ class Settings(BaseSettings):
         default="apps",
         validation_alias="WORKSPACE_PUBLISHED_BUILDS_PREFIX",
     )
+    cloudflare_account_id: str | None = Field(default=None, validation_alias="CLOUDFLARE_ACCOUNT_ID")
+    cloudflare_api_token: SecretStr | None = Field(default=None, validation_alias="CLOUDFLARE_API_TOKEN")
+    cloudflare_workers_subdomain: str | None = Field(default=None, validation_alias="CLOUDFLARE_WORKERS_SUBDOMAIN")
+    cloudflare_worker_prefix: str = Field(default="forkling-app", validation_alias="CLOUDFLARE_WORKER_PREFIX")
+    cloudflare_compatibility_date: str = Field(default="2026-09-18", validation_alias="CLOUDFLARE_COMPATIBILITY_DATE")
     lambda_microvm_region: str | None = None
     lambda_microvm_image_arn: str | None = None
     lambda_microvm_artifact_bucket: str | None = None
@@ -87,6 +115,14 @@ class Settings(BaseSettings):
             ]
             if missing:
                 raise ValueError(f"Lambda MicroVM target requires: {', '.join(missing)}")
+        if self.publish_destination == "cloudflare":
+            missing = [name for name, value in {
+                "CLOUDFLARE_ACCOUNT_ID": self.cloudflare_account_id,
+                "CLOUDFLARE_API_TOKEN": self.cloudflare_api_token,
+                "CLOUDFLARE_WORKERS_SUBDOMAIN": self.cloudflare_workers_subdomain,
+            }.items() if not value]
+            if missing:
+                raise ValueError(f"Cloudflare publishing requires: {', '.join(missing)}")
         return self
 
 

@@ -14,6 +14,7 @@ def _configure_workspace_logging() -> None:
     level_name = os.getenv("WORKSPACE_LOG_LEVEL", os.getenv("LOG_LEVEL", "INFO")).upper()
     level = getattr(logging, level_name, logging.INFO)
     logger.setLevel(level if isinstance(level, int) else logging.INFO)
+    logger.propagate = False
     if logger.handlers:
         return
 

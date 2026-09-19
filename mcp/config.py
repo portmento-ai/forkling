@@ -2,13 +2,33 @@ from pathlib import Path
 from sqlalchemy import URL
 
 from pydantic import Field, SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
+
+from shared_settings import customise_sources
 
 
 class MCPSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parent / ".env", extra="ignore")
 
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls,
+        init_settings,
+        env_settings,
+        dotenv_settings,
+        file_secret_settings,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        return customise_sources(
+            settings_cls,
+            init_settings,
+            env_settings,
+            dotenv_settings,
+            file_secret_settings,
+        )
+
     workspace_url: str = Field(validation_alias="MCP_WORKSPACE_URL")
+    webapp_url: str = Field(default="http://localhost:3000", validation_alias="MCP_WEBAPP_URL")
     workspace_api_token: SecretStr = Field(validation_alias="WORKSPACE_API_TOKEN", min_length=24)
     sqlite_manager_url: str = Field(validation_alias="MCP_SQLITE_MANAGER_URL")
     sqlite_manager_api_token: SecretStr = Field(validation_alias="SQLITE_MANAGER_API_TOKEN", min_length=1)

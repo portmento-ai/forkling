@@ -1,7 +1,7 @@
 # Forkling web app
 
-The app URL is `/apps/<app_id>`. It renders the active generated app from
-`NEXT_PUBLIC_PUBLISHED_APPS_BASE_URL/<app_id>/` inside a sandboxed iframe.
+The app URL is `/apps/<app_id>`. It renders the active generated app from the
+persisted `app.live_url` inside a sandboxed iframe.
 
 The parent transfers a `MessagePort` to the iframe once. The SDK sends bridge
 requests only through that port; it never receives a service token, app ID, or

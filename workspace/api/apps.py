@@ -6,6 +6,11 @@ from workspace.api.dependencies import Service, User
 router = APIRouter(prefix="/apps", tags=["apps"])
 
 
+@router.get("", operation_id="GetUserApps")
+def get_user_apps(user: User, service: Service):
+    return {"apps": service.list_user_apps(user)}
+
+
 @router.put("/{app_id}", operation_id="CreateUserApp")
 def create_user_app(app_id: UUID, user: User, service: Service,
                     name: Annotated[str, Body(embed=True, min_length=1, max_length=200)],

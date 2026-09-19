@@ -2,7 +2,6 @@
 
 import base64
 import logging
-import os
 import re
 import secrets
 import sqlite3
@@ -22,11 +21,13 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg import RawCursor
 
-DATABASE_ROOT = Path(os.environ.get("SQLITE_MANAGER_ROOT", "/data/sqlite")).resolve()
-DATABASE_TOKEN = os.environ.get("SQLITE_MANAGER_API_TOKEN")
-NEON_API_KEY = os.environ.get("NEON_API_KEY")
-NEON_REGION_ID = os.environ.get("NEON_REGION_ID")
-NEON_ORG_ID = os.environ.get("NEON_ORG_ID")
+from .config import settings
+
+DATABASE_ROOT = settings.sqlite_manager_root.resolve()
+DATABASE_TOKEN = settings.sqlite_manager_api_token.get_secret_value() if settings.sqlite_manager_api_token else None
+NEON_API_KEY = settings.neon_api_key.get_secret_value() if settings.neon_api_key else None
+NEON_REGION_ID = settings.neon_region_id
+NEON_ORG_ID = settings.neon_org_id
 MAX_SQL_BYTES = 100_000
 QUERY_TIMEOUT_SECONDS = 90
 MAX_QUERY_ROWS = 10_000

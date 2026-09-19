@@ -8,7 +8,7 @@ import type { SandboxPermission } from "@/lib/sandbox";
 
 const BRIDGE_CONNECT_MESSAGE = "forkling:bridge:connect";
 const INTEGRATION_CALLBACK_MESSAGE = "forkling:integration:callback";
-const STRICT_SANDBOX_PERMISSIONS: readonly SandboxPermission[] = ["allow-scripts", "allow-forms"];
+const STRICT_SANDBOX_PERMISSIONS: readonly SandboxPermission[] = ["allow-scripts", "allow-same-origin", "allow-forms"];
 
 type BridgeRequest = { type: "forkling:bridge:request"; id: string; method: string; params: unknown };
 type BridgeResponse =

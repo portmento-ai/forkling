@@ -34,6 +34,16 @@ async def _workspace_request(method: str, path: str, user_id: UUID, **kwargs) ->
     return response.json() if response.content else None
 
 
+def _agent_app_url(app_id: str) -> str:
+    return f"{settings.webapp_url.rstrip('/')}/apps/{app_id}"
+
+
+def _with_agent_app_url(response: dict, app_id: str) -> dict:
+    if response.get("live_url"):
+        return {**response, "live_url": _agent_app_url(app_id)}
+    return response
+
+
 def _authorized_user(app_id: str) -> UUID:
     return authorize_app(current_user_id(), app_id)
 
@@ -45,7 +55,8 @@ def _build_belongs_to_app(build_id: str, app_id: str) -> None:
         raise ToolError("app_id and build_id must be UUIDs.") from error
     with SessionLocal() as session:
         build_app_id = session.execute(
-            text('SELECT app_id FROM builds WHERE uuid = :build_id'), {"build_id": build_uuid}
+            text('SELECT app.uuid FROM builds JOIN app ON app.id = builds.app_id WHERE builds.uuid = :build_id'),
+            {"build_id": build_uuid},
         ).scalar_one_or_none()
     if build_app_id != app_uuid:
         raise ToolError("Build not found in this app.")
@@ -301,10 +312,16 @@ def register_tools(mcp) -> None:
             json={"name": name, "collaborative": collaborative},
         )
 
+    @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+    async def get_user_apps() -> dict:
+        """List UserApps owned by or shared with the authenticated user."""
+        return await _workspace_request("GET", "/apps", current_user_id())
+
     @mcp.tool()
     async def get_user_app(app_id: str) -> dict:
         """Get an accessible UserApp by ID."""
-        return await _workspace_request("GET", f"/apps/{app_id}", _authorized_user(app_id))
+        response = await _workspace_request("GET", f"/apps/{app_id}", _authorized_user(app_id))
+        return _with_agent_app_url(response, app_id)
 
     @mcp.tool()
     async def list_files(app_id: str) -> dict:
@@ -363,7 +380,8 @@ def register_tools(mcp) -> None:
     @mcp.tool()
     async def build(app_id: str, activate: bool = True) -> dict:
         """Build the UserApp source and optionally activate it. Activated builds return live_url."""
-        return await _workspace_request("POST", f"/apps/{app_id}/builds", _authorized_user(app_id), json={"activate": activate})
+        response = await _workspace_request("POST", f"/apps/{app_id}/builds", _authorized_user(app_id), json={"activate": activate})
+        return _with_agent_app_url(response, app_id)
 
     @mcp.tool()
     async def get_build(app_id: str, build_id: str) -> dict:
@@ -375,4 +393,5 @@ def register_tools(mcp) -> None:
     @mcp.tool()
     async def activate_build(app_id: str, revision: int) -> dict:
         """Activate a prior build revision and return its live_url."""
-        return await _workspace_request("POST", f"/apps/{app_id}/activate", _authorized_user(app_id), json={"revision": revision})
+        response = await _workspace_request("POST", f"/apps/{app_id}/activate", _authorized_user(app_id), json={"revision": revision})
+        return _with_agent_app_url(response, app_id)

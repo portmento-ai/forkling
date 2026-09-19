@@ -4,9 +4,12 @@ from pathlib import Path
 import boto3
 from botocore.config import Config
 
+from workspace.services.BuildDestination import PublishedVersion
+
 
 class PublishedBuildStore:
     def __init__(self, config):
+        self.config = config
         self.bucket = config.published_builds_bucket
         self.prefix = config.published_builds_prefix.strip("/")
         self.client = None
@@ -20,13 +23,14 @@ class PublishedBuildStore:
     def enabled(self) -> bool:
         return self.client is not None
 
-    def publish(self, app_id, revision: int, artifact: Path) -> None:
+    def publish(self, app_id, revision: int, artifact: Path) -> PublishedVersion:
         for file in sorted(path for path in artifact.rglob("*") if path.is_file()):
             relative_path = file.relative_to(artifact).as_posix()
             extra_args = {"ContentType": mimetypes.guess_type(file.name)[0] or "application/octet-stream"}
             self.client.upload_file(str(file), self.bucket, self._build_key(app_id, revision, relative_path), ExtraArgs=extra_args)
+        return PublishedVersion()
 
-    def activate(self, app_id, revision: int) -> None:
+    def activate(self, app_id, revision: int, version: PublishedVersion | None = None) -> PublishedVersion:
         source_prefix = self._build_prefix(app_id, revision)
         current_prefix = self._current_prefix(app_id)
         source_keys = self._object_keys(source_prefix)
@@ -41,6 +45,10 @@ class PublishedBuildStore:
         self._copy(f"{source_prefix}index.html", f"{current_prefix}index.html")
         for stale_key in current_keys - {current_prefix + key.removeprefix(source_prefix) for key in source_keys}:
             self.client.delete_object(Bucket=self.bucket, Key=stale_key)
+        return version or PublishedVersion()
+
+    def live_url(self, app_id, worker_name=None) -> str:
+        return f"{self.config.public_base_url.rstrip('/')}/{app_id}/"
 
     def _object_keys(self, prefix: str) -> set[str]:
         keys = set()

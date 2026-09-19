@@ -10,8 +10,8 @@ from pathlib import Path
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import func, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy import func, or_, select, text
+from sqlalchemy.orm import Session, aliased
 
 from workspace.decorators.transactional import transactional
 from workspace.models.Build import Build
@@ -24,7 +24,8 @@ from workspace.repositories.UserAppRepository import UserAppRepository
 from workspace.services.ArtifactService import ArtifactService
 from workspace.services.FileService import FileService
 from workspace.services.BridgeDatabaseService import BridgeDatabaseService, BridgeDatabaseError
-from workspace.services.PublishedBuildStore import PublishedBuildStore
+from workspace.services.BuildDestination import PublishedVersion
+from workspace.services.BuildDestinationFactory import create_build_destination
 
 
 logger = logging.getLogger(__name__)
@@ -38,7 +39,7 @@ class WorkspaceService:
         self.private = self.root / ".staging"
         self.private.mkdir(exist_ok=True, mode=0o700)
         os.chmod(self.private, 0o700)
-        self.published_builds = PublishedBuildStore(config)
+        self.build_destination = create_build_destination(config)
         self.sdk_source = Path(__file__).resolve().parents[2] / "packages" / "sdk"
         self.bridge_database = BridgeDatabaseService(config)
 
@@ -57,10 +58,11 @@ class WorkspaceService:
                 "current_revision": current_revision,
                 "database_mode": user_app.database_mode,
                 "database_dialect": "postgres" if user_app.database_mode == "collaborative" else "sqlite",
-                "live_url": self._live_url(user_app.uuid) if current_revision else None}
+                "cloudflare_worker_name": user_app.cloudflare_worker_name,
+                "live_url": user_app.live_url}
 
-    def _live_url(self, app_id) -> str:
-        return f"{self.config.public_base_url.rstrip('/')}/{app_id}/"
+    def _live_url(self, app_id, worker_name=None) -> str:
+        return self.build_destination.live_url(str(app_id), worker_name)
 
     @staticmethod
     def _build_json(build, app_id):
@@ -194,6 +196,24 @@ credentials, or Composio identifiers in SDK calls.
                 self.bridge_database.delete_postgres(neon_project_id)
             raise
 
+    @transactional
+    def list_user_apps(self, user_id, db_session: Session = None):
+        member_user = aliased(User)
+        apps = db_session.scalars(
+            select(UserApp)
+            .join(User, User.id == UserApp.owner)
+            .where(or_(
+                User.uuid == user_id,
+                select(AppUserInstance.id)
+                .join(member_user, AppUserInstance.user_id == member_user.id)
+                .where(AppUserInstance.app_id == UserApp.id, member_user.uuid == user_id)
+                .exists(),
+            ))
+            .distinct()
+            .order_by(UserApp.created_at.desc(), UserApp.id.desc())
+        ).all()
+        return [self._app_json(user_app, db_session) for user_app in apps]
+
     def _install_sdk(self, source: Path) -> None:
         """Copy the built local SDK so the app can install its file dependency."""
         if not (self.sdk_source / "package.json").is_file() or not (self.sdk_source / "dist").is_dir():
@@ -321,23 +341,26 @@ credentials, or Composio identifiers in SDK calls.
                 return self.fail_build(user_id, app_id, build_id, error)
             if activate:
                 logger.info("Build %s activating revision %s", build_id, result["revision"])
-                self.activate_build(user_id, app_id, result["revision"])
-            logger.info("Build %s completed", build_id)
-            return {**result, "activated": activate, "live_url": self._live_url(app_id) if activate else None}
+                activation = self.activate_build(user_id, app_id, result["revision"])
+            else:
+                logger.info("Build %s activation skipped: activate=False; revision %s is ready for activation", build_id, result["revision"])
+            logger.info("Build %s completed (activated=%s)", build_id, activate)
+            return {**result, "activated": activate, "live_url": activation["live_url"] if activate else None}
 
     @transactional
     def finish_build(self, user_id, app_id, build_id, artifact, logs, db_session: Session = None):
-        UserAppRepository(user_id, db_session).lock_by_uuid(app_id)
+        user_app = UserAppRepository(user_id, db_session).lock_by_uuid(app_id)
         build = BuildRepository(user_id, db_session).safe_get_by_uuid(build_id)
-        if self.published_builds.enabled:
-            self.published_builds.publish(app_id, build.revision, artifact)
-        else:
-            target = self._path(app_id) / "builds" / str(build.revision)
-            if target.exists():
-                raise RuntimeError("Build revision already exists")
-            os.rename(artifact, target)
+        publication = self.build_destination.publish(str(app_id), build.revision, artifact)
+        if publication.worker_name:
+            user_app.cloudflare_worker_name = publication.worker_name
         build.status, build.logs, build.finished_at = "succeeded", logs[-16000:], datetime.now(timezone.utc)
-        db_session.add(AppVersion(app_id=build.app_id, build_id=build.id, revision=build.revision))
+        db_session.add(AppVersion(
+            app_id=build.app_id,
+            build_id=build.id,
+            revision=build.revision,
+            cloudflare_version_id=publication.version_id,
+        ))
         return self._build_json(build, app_id)
 
     @transactional
@@ -361,10 +384,18 @@ credentials, or Composio identifiers in SDK calls.
         version = db_session.scalar(select(AppVersion).where(AppVersion.build_id == build.id))
         if version is None:
             raise HTTPException(409, "Build has no app version")
+        publication = self.build_destination.activate(
+            str(app_id),
+            revision,
+            PublishedVersion(
+                worker_name=user_app.cloudflare_worker_name,
+                version_id=version.cloudflare_version_id,
+                deployment_id=version.cloudflare_deployment_id,
+            ),
+        )
+        version.cloudflare_deployment_id = publication.deployment_id
+        version.cloudflare_deployed_at = datetime.now(timezone.utc) if publication.deployment_id else None
         user_app.current_version = version.id
+        user_app.live_url = self._live_url(app_id, publication.worker_name or user_app.cloudflare_worker_name)
         db_session.flush()
-        if self.published_builds.enabled:
-            self.published_builds.activate(app_id, revision)
-        else:
-            ArtifactService.activate(self._path(app_id), revision)
         return self._app_json(user_app, db_session)

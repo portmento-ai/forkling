@@ -1,5 +1,29 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Local Compose and AWS configuration
+
+The Python services use `pydantic-settings` with the AWS Secrets Manager
+source. Local Compose fetches each service's JSON secret using the developer's
+AWS profile; secret values are not copied into `.env` files or images.
+
+Authenticate once, then start the stack:
+
+```bash
+aws sso login --profile company-stage
+AWS_PROFILE=company-stage docker compose up --build
+```
+
+Compose mounts `~/.aws` read-only at `/run/aws`. It supplies only non-secret
+configuration (service URLs, ports, database host, and paths). The secret IDs
+are selectable with `WORKSPACE_SECRET_ID`, `MCP_SECRET_ID`, and
+`BRIDGE_SECRET_ID`; they default to the development names used by the stack
+(`dev-web-vibe-workspace`, `dev-web-vibe-mcp`, and `dev-web-vibe-bridge`).
+
+The JSON keys in Secrets Manager must match the settings aliases, such as
+`WORKSPACE_API_TOKEN`, `SQLITE_MANAGER_API_TOKEN`, and `db_password`. ECS can
+inject those same keys as environment variables, which take precedence over
+the AWS source.
+
 ## Getting Started
 
 First, run the development server:

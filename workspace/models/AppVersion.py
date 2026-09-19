@@ -16,5 +16,8 @@ class AppVersion(Base):
     app_id: Mapped[int] = mapped_column(ForeignKey("app.id"))
     build_id: Mapped[int] = mapped_column(ForeignKey("builds.id"), unique=True)
     revision: Mapped[int] = mapped_column(BigInteger)
+    cloudflare_version_id: Mapped[str | None] = mapped_column(String(100))
+    cloudflare_deployment_id: Mapped[str | None] = mapped_column(String(100))
+    cloudflare_deployed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     __table_args__ = (UniqueConstraint("app_id", "revision"), UniqueConstraint("app_id", "id"),)

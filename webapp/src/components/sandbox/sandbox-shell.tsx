@@ -1,5 +1,6 @@
 import { SandboxFrame } from "@/components/sandbox/sandbox-frame"
 import type { SandboxPermission } from "@/lib/sandbox"
+import type { Ref } from "react"
 
 /**
  * Full-bleed stage: the sandboxed frame fills the window and `children` render
@@ -14,15 +15,18 @@ export function SandboxShell({
   permissions,
   children,
   onFrameLoad,
+  frameRef,
 }: {
   src: string
   permissions?: readonly SandboxPermission[]
   children?: React.ReactNode
   onFrameLoad?: React.ReactEventHandler<HTMLIFrameElement>
+  frameRef?: Ref<HTMLIFrameElement>
 }) {
   return (
     <div className="fixed inset-0 overflow-hidden">
       <SandboxFrame
+        ref={frameRef}
         src={src}
         permissions={permissions}
         className="absolute inset-0"

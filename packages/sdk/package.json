@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Client SDK for Forkling generated applications.",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": true,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

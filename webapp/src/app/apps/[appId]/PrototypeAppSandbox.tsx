@@ -1,16 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { OverlayDock } from "@/components/sandbox/overlay-dock";
 import { SandboxShell } from "@/components/sandbox/sandbox-shell";
 import type { SandboxPermission } from "@/lib/sandbox";
 
 const BRIDGE_CONNECT_MESSAGE = "forkling:bridge:connect";
+const BRIDGE_READY_MESSAGE = "forkling:bridge:ready";
+const BRIDGE_CONNECTED_MESSAGE = "forkling:bridge:connected";
+const BRIDGE_DISCONNECT_MESSAGE = "forkling:bridge:disconnect";
 const INTEGRATION_CALLBACK_MESSAGE = "forkling:integration:callback";
+const BRIDGE_CONNECT_TIMEOUT_MS = 2_000;
+const BRIDGE_CONNECT_RETRY_DELAY_MS = 100;
+const BRIDGE_CONNECT_MAX_ATTEMPTS = 3;
 const STRICT_SANDBOX_PERMISSIONS: readonly SandboxPermission[] = ["allow-scripts", "allow-same-origin", "allow-forms"];
 
 type BridgeRequest = { type: "forkling:bridge:request"; id: string; method: string; params: unknown };
+type BridgeReady = { type: typeof BRIDGE_READY_MESSAGE; runtimeId?: string };
+type BridgeConnected = { type: typeof BRIDGE_CONNECTED_MESSAGE; connectionId?: string };
+type BridgePhase = "loading" | "iframe_ready" | "port_sent" | "connected" | "failed";
 type BridgeResponse =
   | { type: "forkling:bridge:response"; id: string; ok: true; result: unknown }
   | { type: "forkling:bridge:response"; id: string; ok: false; error: { code: string; message: string } };
@@ -35,6 +44,16 @@ function isBridgeRequest(value: unknown): value is BridgeRequest {
   return request.type === "forkling:bridge:request" && typeof request.id === "string" && typeof request.method === "string";
 }
 
+function isBridgeConnected(value: unknown): value is BridgeConnected {
+  return Boolean(value && typeof value === "object" && (value as { type?: unknown }).type === BRIDGE_CONNECTED_MESSAGE);
+}
+
+function bridgeReady(value: unknown): BridgeReady | undefined {
+  if (!value || typeof value !== "object" || (value as { type?: unknown }).type !== BRIDGE_READY_MESSAGE) return undefined;
+  const runtimeId = (value as { runtimeId?: unknown }).runtimeId;
+  return { type: BRIDGE_READY_MESSAGE, ...(typeof runtimeId === "string" && runtimeId ? { runtimeId } : {}) };
+}
+
 function executionParams(params: unknown): ExecuteParams | undefined {
   if (!params || typeof params !== "object") return undefined;
   const value = params as Partial<ExecuteParams>;
@@ -56,7 +75,7 @@ function isConnection(value: unknown): value is Connection {
 }
 
 export default function AppSandbox({ appId, appUrl, databaseDialect }: Props) {
-  const bridgePort = useRef<MessagePort | null>(null);
+  const frame = useRef<HTMLIFrameElement>(null);
   const pending = useRef(new Map<string, PendingExecution>());
   const popupTimers = useRef(new Map<string, number>());
   const executing = useRef(new Set<string>());
@@ -226,20 +245,174 @@ export default function AppSandbox({ appId, appUrl, databaseDialect }: Props) {
     return failure(request.id, "METHOD_NOT_IMPLEMENTED", `Bridge method ${request.method} is not available yet.`);
   }, [executeDatabase, executePending, overlay]);
 
-  const connectBridge = useCallback((event: SyntheticEvent<HTMLIFrameElement>) => {
-    const target = event.currentTarget.contentWindow;
-    if (!target) return;
-    bridgePort.current?.close();
-    const channel = new MessageChannel();
-    bridgePort.current = channel.port1;
-    channel.port1.addEventListener("message", (event: MessageEvent<unknown>) => {
-      if (!isBridgeRequest(event.data)) return;
-      void handleBridgeRequest(event.data).then((response) => channel.port1.postMessage(response));
-    });
-    channel.port1.start();
-    target.postMessage({ type: BRIDGE_CONNECT_MESSAGE, databaseDialect }, "*", [channel.port2]);
-    setStatus("App loaded");
-  }, [databaseDialect, handleBridgeRequest]);
+  const handleBridgeRequestRef = useRef(handleBridgeRequest);
+  useEffect(() => {
+    handleBridgeRequestRef.current = handleBridgeRequest;
+  }, [handleBridgeRequest]);
+
+  useEffect(() => {
+    const iframe = frame.current;
+    if (!iframe) return;
+    const activePopupTimers = popupTimers.current;
+
+    let phase: BridgePhase = "loading";
+    let activeReadyKey: string | undefined;
+    let currentPort: MessagePort | undefined;
+    let connectionTimer: number | undefined;
+    let retryTimer: number | undefined;
+    let attempts = 0;
+    let readySinceLastLoad = false;
+    let targetOrigin = "*";
+    let disposed = false;
+
+    const debugHandshake = (event: string, details?: Record<string, unknown>) => {
+      console.debug(`[Forkling bridge parent] ${event}`, { appId, phase, ...details });
+    };
+
+    const clearConnectionTimers = () => {
+      if (connectionTimer !== undefined) window.clearTimeout(connectionTimer);
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+      connectionTimer = undefined;
+      retryTimer = undefined;
+    };
+
+    const closeCurrentPort = (notifyIframe: boolean) => {
+      clearConnectionTimers();
+      if (!currentPort) return;
+      debugHandshake("PORT_CLOSED", { notifyIframe });
+      if (notifyIframe) currentPort.postMessage({ type: BRIDGE_DISCONNECT_MESSAGE });
+      currentPort.close();
+      currentPort = undefined;
+    };
+
+    const failPendingRequests = (updateUi = true) => {
+      for (const [requestId] of Array.from(pending.current)) {
+        const response = failure(requestId, "BRIDGE_CLOSED", "The embedded app reloaded before the request completed.");
+        if (updateUi) finish(requestId, response);
+        else {
+          pending.current.get(requestId)?.resolve(response);
+          pending.current.delete(requestId);
+        }
+      }
+    };
+
+    const sendInit = () => {
+      if (disposed || phase === "connected" || phase === "failed") return;
+      const target = iframe.contentWindow;
+      if (!target) return;
+      if (attempts >= BRIDGE_CONNECT_MAX_ATTEMPTS) {
+        closeCurrentPort(true);
+        phase = "failed";
+        debugHandshake("FAILED", { attempts, reason: "connected_timeout" });
+        setStatus("App failed to connect");
+        return;
+      }
+
+      closeCurrentPort(true);
+      attempts += 1;
+      const connectionId = window.crypto.randomUUID();
+      const channel = new MessageChannel();
+      currentPort = channel.port1;
+      phase = "port_sent";
+      debugHandshake("INIT_SENT", {
+        activeReadyKey,
+        connectionId,
+        attempt: attempts,
+        maxAttempts: BRIDGE_CONNECT_MAX_ATTEMPTS,
+        targetOrigin,
+      });
+
+      channel.port1.addEventListener("message", (event: MessageEvent<unknown>) => {
+        if (disposed || currentPort !== channel.port1) return;
+        if (isBridgeConnected(event.data)) {
+          if (event.data.connectionId !== undefined && event.data.connectionId !== connectionId) {
+            debugHandshake("CONNECTED_IGNORED", {
+              connectionId: event.data.connectionId,
+              expectedConnectionId: connectionId,
+              reason: "connection_id_mismatch",
+            });
+            return;
+          }
+          clearConnectionTimers();
+          phase = "connected";
+          debugHandshake("CONNECTED", { activeReadyKey, connectionId });
+          setStatus("App loaded");
+          return;
+        }
+        if (phase !== "connected" || !isBridgeRequest(event.data)) return;
+        const request = event.data;
+        void handleBridgeRequestRef.current(request).then((response) => {
+          if (!disposed && phase === "connected" && currentPort === channel.port1) channel.port1.postMessage(response);
+        });
+      });
+      channel.port1.start();
+      target.postMessage({ type: BRIDGE_CONNECT_MESSAGE, connectionId, databaseDialect }, targetOrigin, [channel.port2]);
+
+      connectionTimer = window.setTimeout(() => {
+        if (disposed || phase !== "port_sent" || currentPort !== channel.port1) return;
+        debugHandshake("CONNECTED_TIMEOUT", { connectionId, attempt: attempts });
+        closeCurrentPort(true);
+        phase = "iframe_ready";
+        retryTimer = window.setTimeout(sendInit, BRIDGE_CONNECT_RETRY_DELAY_MS);
+      }, BRIDGE_CONNECT_TIMEOUT_MS);
+    };
+
+    const onBridgeReady = (event: MessageEvent<unknown>) => {
+      if (event.source !== iframe.contentWindow) return;
+      const ready = bridgeReady(event.data);
+      if (!ready) return;
+
+      const readyKey = ready.runtimeId ?? "legacy-runtime";
+      readySinceLastLoad = true;
+      if (activeReadyKey === readyKey && (phase === "iframe_ready" || phase === "port_sent" || phase === "failed")) {
+        debugHandshake("READY_IGNORED", { readyKey, origin: event.origin, reason: `already_${phase}` });
+        return;
+      }
+      if (ready.runtimeId && activeReadyKey === readyKey && phase === "connected") {
+        debugHandshake("READY_IGNORED", { readyKey, origin: event.origin, reason: "already_connected" });
+        return;
+      }
+
+      closeCurrentPort(true);
+      failPendingRequests();
+      activeReadyKey = readyKey;
+      attempts = 0;
+      targetOrigin = event.origin && event.origin !== "null" ? event.origin : "*";
+      phase = "iframe_ready";
+      debugHandshake("READY", { readyKey, origin: event.origin || "unknown", targetOrigin });
+      setStatus("Connecting app");
+      sendInit();
+    };
+
+    const onFrameLoad = () => {
+      if (readySinceLastLoad) {
+        readySinceLastLoad = false;
+        debugHandshake("FRAME_LOADED", { action: "keep_ready_session" });
+        return;
+      }
+      if (phase === "loading") return;
+      debugHandshake("FRAME_LOADED", { action: "reset_stale_session" });
+      closeCurrentPort(true);
+      failPendingRequests();
+      activeReadyKey = undefined;
+      attempts = 0;
+      phase = "loading";
+      setStatus("Loading app");
+    };
+
+    window.addEventListener("message", onBridgeReady);
+    iframe.addEventListener("load", onFrameLoad);
+    return () => {
+      disposed = true;
+      debugHandshake("TEARDOWN");
+      window.removeEventListener("message", onBridgeReady);
+      iframe.removeEventListener("load", onFrameLoad);
+      closeCurrentPort(true);
+      for (const timer of activePopupTimers.values()) window.clearInterval(timer);
+      activePopupTimers.clear();
+      failPendingRequests(false);
+    };
+  }, [appId, appUrl, databaseDialect, finish]);
 
   useEffect(() => {
     const onCallback = (event: MessageEvent<unknown>) => {
@@ -254,16 +427,9 @@ export default function AppSandbox({ appId, appUrl, databaseDialect }: Props) {
     return () => window.removeEventListener("message", onCallback);
   }, [executePending, overlay]);
 
-  useEffect(() => () => {
-    bridgePort.current?.close();
-    for (const timer of popupTimers.current.values()) window.clearInterval(timer);
-    for (const [requestId, request] of pending.current) request.resolve(failure(requestId, "BRIDGE_CLOSED", "Forkling closed the integration request."));
-    pending.current.clear();
-  }, []);
-
   return (
     <div className="sandbox-preview">
-      <SandboxShell src={appUrl} permissions={STRICT_SANDBOX_PERMISSIONS} onFrameLoad={connectBridge}>
+      <SandboxShell src={appUrl} permissions={STRICT_SANDBOX_PERMISSIONS} frameRef={frame}>
         <OverlayDock label={status === "App loaded" ? `App ${appId.slice(0, 8)}` : status} />
       {overlay && <div className="integration-overlay" role="dialog" aria-modal="true" aria-label="Integration permission">
         <section className="integration-dialog">

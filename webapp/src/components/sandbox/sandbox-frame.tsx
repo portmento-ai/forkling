@@ -1,3 +1,5 @@
+import { forwardRef, type ComponentProps } from "react"
+
 import {
   DEFAULT_PERMISSIONS,
   serializePermissions,
@@ -5,17 +7,20 @@ import {
 } from "@/lib/sandbox"
 import { cn } from "@/lib/utils"
 
-export function SandboxFrame({
+type SandboxFrameProps = Omit<ComponentProps<"iframe">, "sandbox"> & {
+  permissions?: readonly SandboxPermission[]
+}
+
+export const SandboxFrame = forwardRef<HTMLIFrameElement, SandboxFrameProps>(function SandboxFrame({
   src,
   permissions = DEFAULT_PERMISSIONS,
   title = "Sandboxed content",
   className,
   ...props
-}: Omit<React.ComponentProps<"iframe">, "sandbox"> & {
-  permissions?: readonly SandboxPermission[]
-}) {
+}, ref) {
   return (
     <iframe
+      ref={ref}
       src={src}
       title={title}
       sandbox={serializePermissions(permissions)}
@@ -24,4 +29,4 @@ export function SandboxFrame({
       {...props}
     />
   )
-}
+})

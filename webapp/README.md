@@ -3,10 +3,12 @@
 The app URL is `/apps/<app_id>`. It renders the active generated app from the
 persisted `app.live_url` inside a sandboxed iframe.
 
-The parent transfers a `MessagePort` to the iframe once. The SDK sends bridge
-requests only through that port; it never receives a service token, app ID, or
-user ID. The parent keeps the app ID from `/apps/<app_id>` and forwards an
-integration execution to its authenticated Bridge route.
+The iframe announces when its SDK runtime is ready. The parent then transfers a
+`MessagePort`, and waits for the iframe to acknowledge the connection before
+accepting bridge requests. The SDK uses only that port; it never receives a
+service token, app ID, or user ID. The parent keeps the app ID from
+`/apps/<app_id>` and forwards an integration execution to its authenticated
+Bridge route.
 
 ```js
 port.postMessage({

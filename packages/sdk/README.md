@@ -19,10 +19,12 @@ const message = await integrations.execute("slack", "send_message", {
 });
 ```
 
-Forkling's trusted parent transfers a `MessagePort` once using a
-`forkling:bridge:connect` browser message. The SDK automatically accepts that
-port on import and uses it for all subsequent Bridge requests. Generated apps
-never receive an app ID, user ID, credential, or backend URL.
+On import, the SDK announces `forkling:bridge:ready` until Forkling's trusted
+parent transfers a `MessagePort` using `forkling:bridge:connect`. The SDK
+acknowledges the session over that port with `forkling:bridge:connected` before
+using it for Bridge requests. A reload or connection timeout replaces the old
+session cleanly. Generated apps never receive an app ID, user ID, credential,
+or backend URL.
 
 `integrations.execute()` remains pending while Forkling obtains an account
 connection or app-specific permission in its trusted parent UI. The generated

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { BridgeClient, BridgeRpcError, initializeForklingBridge, resetForklingBridgeForTesting, waitForForklingBridge } from "../src/bridge/client.js";
+import { BridgeClient, BridgeRpcError, getForklingBridge, initializeForklingBridge, installForklingBridgeBootstrap, resetForklingBridgeForTesting, waitForForklingBridge } from "../src/bridge/client.js";
 import { createDb } from "../src/db/index.js";
 
 type TasksDatabase = { tasks: { id: number; title: string } };
@@ -10,6 +10,7 @@ import type { BridgeRequest, BridgeResponse } from "../src/bridge/protocol.js";
 
 class FakePort {
   readonly sent: BridgeRequest[] = [];
+  closed = false;
   private readonly listeners = new Set<(event: MessageEvent<unknown>) => void>();
 
   addEventListener(_type: "message", listener: (event: MessageEvent<unknown>) => void): void {
@@ -25,9 +26,9 @@ class FakePort {
   }
 
   start(): void {}
-  close(): void {}
+  close(): void { this.closed = true; }
 
-  respond(message: BridgeResponse): void {
+  respond(message: BridgeResponse | { type: "forkling:bridge:disconnect" }): void {
     for (const listener of this.listeners) listener({ data: message } as MessageEvent<unknown>);
   }
 }
@@ -55,6 +56,78 @@ test("waits for trusted Bridge initialization", async () => {
   initializeForklingBridge(asMessagePort(new FakePort()), { databaseDialect: "sqlite" });
   await waiting;
   resetForklingBridgeForTesting();
+});
+
+test("returns to the ready state when the parent disconnects", async () => {
+  resetForklingBridgeForTesting();
+  const firstPort = new FakePort();
+  initializeForklingBridge(asMessagePort(firstPort), { databaseDialect: "sqlite" });
+  const request = getForklingBridge().call("db.execute", { sql: "select 1" });
+
+  firstPort.respond({ type: "forkling:bridge:disconnect" });
+  await assert.rejects(request, /closed/);
+
+  let reconnected = false;
+  const waiting = waitForForklingBridge().then(() => { reconnected = true; });
+  await Promise.resolve();
+  assert.equal(reconnected, false);
+  initializeForklingBridge(asMessagePort(new FakePort()), { databaseDialect: "postgres" });
+  await waiting;
+  assert.equal(getForklingBridge().databaseDialect, "postgres");
+  resetForklingBridgeForTesting();
+});
+
+test("announces readiness, acknowledges a connection, and replaces a stale port", () => {
+  resetForklingBridgeForTesting();
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const parentMessages: unknown[] = [];
+  const listeners = new Set<(event: MessageEvent<unknown>) => void>();
+  const parentWindow = { postMessage: (message: unknown) => parentMessages.push(message) };
+  const fakeWindow = {
+    parent: parentWindow,
+    addEventListener: (_type: string, listener: (event: MessageEvent<unknown>) => void) => listeners.add(listener),
+    removeEventListener: (_type: string, listener: (event: MessageEvent<unknown>) => void) => listeners.delete(listener),
+    setInterval: () => 1,
+    clearInterval: () => undefined,
+  };
+  Object.defineProperty(globalThis, "window", { configurable: true, value: fakeWindow });
+
+  try {
+    installForklingBridgeBootstrap();
+    assert.equal((parentMessages[0] as { type?: unknown }).type, "forkling:bridge:ready");
+    assert.equal(typeof (parentMessages[0] as { runtimeId?: unknown }).runtimeId, "string");
+
+    const firstPort = new FakePort();
+    for (const listener of listeners) listener({
+      source: parentWindow,
+      data: { type: "forkling:bridge:connect", connectionId: "connection-1", databaseDialect: "sqlite" },
+      ports: [asMessagePort(firstPort)],
+    } as unknown as MessageEvent<unknown>);
+    assert.deepEqual(firstPort.sent[0], { type: "forkling:bridge:connected", connectionId: "connection-1" });
+
+    const replacementPort = new FakePort();
+    for (const listener of listeners) listener({
+      source: parentWindow,
+      data: { type: "forkling:bridge:connect", connectionId: "connection-2", databaseDialect: "postgres" },
+      ports: [asMessagePort(replacementPort)],
+    } as unknown as MessageEvent<unknown>);
+    assert.equal(firstPort.closed, true);
+    assert.deepEqual(replacementPort.sent[0], { type: "forkling:bridge:connected", connectionId: "connection-2" });
+    assert.equal(getForklingBridge().databaseDialect, "postgres");
+
+    const legacyPort = new FakePort();
+    for (const listener of listeners) listener({
+      source: parentWindow,
+      data: { type: "forkling:bridge:connect", databaseDialect: "sqlite" },
+      ports: [asMessagePort(legacyPort)],
+    } as unknown as MessageEvent<unknown>);
+    assert.equal(replacementPort.closed, true);
+    assert.deepEqual(legacyPort.sent[0], { type: "forkling:bridge:connected" });
+  } finally {
+    resetForklingBridgeForTesting();
+    if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
 });
 
 test("correlates out-of-order Bridge responses and surfaces structured errors", async () => {

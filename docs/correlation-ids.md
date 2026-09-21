@@ -1,6 +1,6 @@
 # Correlation IDs
 
-Forkling uses `X-Correlation-ID` to connect a request across Webapp, MCP, Workspace, Bridge, and build runners. It is a lightweight diagnostic identifier, not an authorization credential.
+Forkling uses `X-Correlation-ID` to connect a request across Webapp, MCP, Workspace, Bridge, and build runners. It is a lightweight diagnostic identifier, not an authorization credential. The implementation lives in `packages/correlation` so the Python services share one contract.
 
 At HTTP ingress, each service accepts an existing ID only when it is 8–128 characters and contains safe trace characters (`A-Z`, `a-z`, `0-9`, `.`, `_`, `:`, `-`). Missing or invalid values are replaced with a generated UUID. The resulting ID is returned in the response header.
 

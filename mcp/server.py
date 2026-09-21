@@ -11,7 +11,7 @@ sys.path[0:0] = site.getsitepackages()
 from mcp.server import MCPServer
 from mcp.server.auth.settings import AuthSettings
 
-from correlation import CorrelationIdFilter
+from packages.correlation import CorrelationIdFilter
 from config import settings
 from oauth_auth import OidcJwtTokenVerifier
 from tools import register_tools

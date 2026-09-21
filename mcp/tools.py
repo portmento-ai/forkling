@@ -9,7 +9,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from sqlalchemy import text
 
-from correlation import correlation_headers, ensure_correlation_id
+from packages.correlation import correlation_headers, ensure_correlation_id
 
 from auth import authorize_app, current_auth_sub, current_user_id
 from config import settings

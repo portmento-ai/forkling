@@ -3,7 +3,7 @@ import os
 
 from fastapi import FastAPI
 
-from correlation import CorrelationIdFilter, CorrelationIdMiddleware
+from packages.correlation import CorrelationIdFilter, CorrelationIdMiddleware
 from workspace.api.RequestLimitMiddleware import RequestLimitMiddleware
 from workspace.api import apps, builds, health, users
 from workspace.api.dependencies import get_service

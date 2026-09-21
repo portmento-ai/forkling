@@ -1,6 +1,6 @@
 import httpx
 
-from correlation import correlation_headers
+from packages.correlation import correlation_headers
 
 
 class BridgeDatabaseError(Exception):

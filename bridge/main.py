@@ -22,7 +22,7 @@ from psycopg.rows import dict_row
 from psycopg import RawCursor
 
 from .config import settings
-from correlation import CorrelationIdFilter, CorrelationIdMiddleware, correlation_headers
+from packages.correlation import CorrelationIdFilter, CorrelationIdMiddleware, correlation_headers
 
 DATABASE_ROOT = settings.sqlite_manager_root.resolve()
 DATABASE_TOKEN = settings.sqlite_manager_api_token.get_secret_value() if settings.sqlite_manager_api_token else None

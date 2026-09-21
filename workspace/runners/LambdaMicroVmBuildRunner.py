@@ -7,7 +7,7 @@ import boto3
 import httpx
 from botocore.config import Config
 
-from correlation import correlation_headers
+from packages.correlation import correlation_headers
 
 
 logger = logging.getLogger(__name__)

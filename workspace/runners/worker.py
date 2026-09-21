@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from correlation import CorrelationIdFilter, set_correlation_id
+from packages.correlation import CorrelationIdFilter, set_correlation_id
 
 from smol import ConnectOptions, ExecOptions, Machine, MachineConfig, ResourceSpec
 

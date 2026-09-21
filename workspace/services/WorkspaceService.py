@@ -26,7 +26,7 @@ from workspace.services.FileService import FileService
 from workspace.services.BridgeDatabaseService import BridgeDatabaseService, BridgeDatabaseError
 from workspace.services.BuildDestination import PublishedVersion
 from workspace.services.BuildDestinationFactory import create_build_destination
-from correlation import ensure_correlation_id
+from packages.correlation import ensure_correlation_id
 
 
 logger = logging.getLogger(__name__)

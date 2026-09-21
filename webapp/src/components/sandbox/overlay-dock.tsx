@@ -13,6 +13,7 @@ import {
 import {
   DOCK_PANELS,
   DOCK_PANEL_MAP,
+  type DockPanel as DockPanelData,
   type DockTarget,
 } from "@/components/sandbox/dock-panels";
 import { Button } from "@/components/ui/button";
@@ -60,6 +61,47 @@ function DockReveal({
   );
 }
 
+type DockHandle = ReturnType<typeof createPopoverHandle<DockTarget>>
+
+/** One panel trigger. Shared by the tool group and the account button. */
+function PanelTrigger({
+  panel,
+  handle,
+  expanded,
+}: {
+  panel: DockPanelData
+  handle: DockHandle
+  expanded: boolean
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <PopoverTrigger<DockTarget>
+            handle={handle}
+            payload={{ panelId: panel.id }}
+            tabIndex={expanded ? undefined : -1}
+            render={
+              <Button
+                variant="ghost"
+                size="icon-lg"
+                aria-label={panel.label}
+                className="rounded-xl data-[popup-open]:bg-foreground/10"
+              />
+            }
+          />
+        }
+      >
+        <panel.icon className="size-5" />
+      </TooltipTrigger>
+      <TooltipContent side="top">{panel.label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/** The account panel sits apart from the tools, so it is fenced off by name. */
+const ACCOUNT_PANEL = "account"
+
 export function OverlayDock({
   label = "My App",
   animation = DEFAULT_DOCK_ANIMATION,
@@ -79,6 +121,11 @@ export function OverlayDock({
   // The panel anchors to the dock, not to whichever icon was clicked, so it
   // stays put instead of jumping between triggers.
   const dockRef = React.useRef<HTMLDivElement>(null);
+
+  // The tools sit in the middle of the row; account is pulled out to the right,
+  // next to the mark.
+  const tools = DOCK_PANELS.filter((panel) => panel.id !== ACCOUNT_PANEL)
+  const account = DOCK_PANEL_MAP.get(ACCOUNT_PANEL)
 
   const [hovered, setHovered] = React.useState(false);
   const [panelOpen, setPanelOpen] = React.useState(false);
@@ -136,7 +183,7 @@ export function OverlayDock({
         data-expanded={expanded}
         onPointerEnter={onPointerEnter}
         onPointerLeave={onPointerLeave}
-        className={`group/dock pointer-events-auto absolute right-4 bottom-4 flex items-center rounded-md px-3 py-2 ${SURFACE}`}
+        className={`group/dock pointer-events-auto absolute right-4 bottom-4 flex items-center rounded-xl outline-0 p-1.5 ${SURFACE}`}
       >
         {/* 0fr -> 1fr sizes to the content with no hardcoded width. Opening is
             slower than closing: a leisurely retreat reads as lag, an unhurried
@@ -158,59 +205,47 @@ export function OverlayDock({
                     render={
                       <PopoverTrigger<DockTarget>
                         handle={handle}
-                        payload={{ panelId: "account", tabId: "apps" }}
+                        payload={{ panelId: ACCOUNT_PANEL, tabId: "apps" }}
                         tabIndex={expanded ? undefined : -1}
                         render={
                           <Button
                             variant="ghost"
-                            size="icon-lg"
-                            aria-label="Your apps"
-                            className="rounded-xl data-[popup-open]:bg-foreground/10"
+                            className="h-9 gap-3 rounded-xl px-1.5 data-[popup-open]:bg-foreground/10"
                           />
                         }
                       />
                     }
                   >
                     <AppTileArt className="size-7 rounded-md" />
+                    <span className="text-sm font-medium">{label}</span>
                   </TooltipTrigger>
                   <TooltipContent side="top">Your apps</TooltipContent>
                 </Tooltip>
               </DockReveal>
 
-              <DockReveal index={1}>
-                <span className="px-2 text-sm font-medium">{label}</span>
-              </DockReveal>
+              {tools.map((panel, index) => (
+                <DockReveal key={panel.id} index={index + 1}>
+                  <PanelTrigger
+                    panel={panel}
+                    handle={handle}
+                    expanded={expanded}
+                  />
+                </DockReveal>
+              ))}
 
-              <DockReveal index={2}>
+              <DockReveal index={tools.length + 1}>
                 <Separator orientation="vertical" className="mx-1 h-6" />
               </DockReveal>
 
-              {DOCK_PANELS.map((panel, index) => (
-                <DockReveal key={panel.id} index={index + 3}>
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <PopoverTrigger<DockTarget>
-                          handle={handle}
-                          payload={{ panelId: panel.id }}
-                          tabIndex={expanded ? undefined : -1}
-                          render={
-                            <Button
-                              variant="ghost"
-                              size="icon-lg"
-                              aria-label={panel.label}
-                              className="rounded-xl data-[popup-open]:bg-foreground/10"
-                            />
-                          }
-                        />
-                      }
-                    >
-                      <panel.icon className="size-5" />
-                    </TooltipTrigger>
-                    <TooltipContent side="top">{panel.label}</TooltipContent>
-                  </Tooltip>
+              {account ? (
+                <DockReveal index={tools.length + 2}>
+                  <PanelTrigger
+                    panel={account}
+                    handle={handle}
+                    expanded={expanded}
+                  />
                 </DockReveal>
-              ))}
+              ) : null}
             </div>
           </div>
         </div>
@@ -220,13 +255,13 @@ export function OverlayDock({
             artwork carries its own plate and corner radius, so it needs no
             theming and no clipping. */}
         <Image
-          src="/WB_Logo_01.svg"
+          src="/TB_logo_01.svg"
           alt=""
           aria-hidden
           width={40}
           height={40}
           unoptimized
-          className="size-10 shrink-0 round"
+          className="size-10 shrink-0"
         />
       </div>
 

@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils"
 export function AppTileArt({ className }: { className?: string }) {
   return (
     <span
-      className={cn("block bg-foreground ring-1 ring-foreground/10", className)}
+      className={cn("block bg-foreground", className)}
     />
   )
 }

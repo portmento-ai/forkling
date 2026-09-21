@@ -43,3 +43,70 @@ export async function appDatabaseContext(appId: string, authSub: string): Promis
 export async function appDatabaseDialect(appId: string, authSub: string): Promise<AppDatabaseDialect | undefined> {
   return (await appDatabaseContext(appId, authSub))?.dialect;
 }
+
+/** Postgres unique-violation. The `user` table has unique indexes on email and auth_sub. */
+const UNIQUE_VIOLATION = "23505";
+
+export class ProfileConflictError extends Error {}
+
+/**
+ * Mirror a Clerk profile onto the platform user row.
+ *
+ * Clerk owns identity; this only keeps the local copy that `appDatabaseContext`
+ * and the workspace service read. Row creation stays with the workspace service
+ * (`UserService.save_profile`), so a missing row is reported rather than inserted.
+ */
+export async function updateUserProfile(authSub: string, name: string, email: string): Promise<boolean> {
+  try {
+    const result = await database().query(
+      `update "user" set name = $1, email = $2 where auth_sub = $3`,
+      [name, email, authSub],
+    );
+    return (result.rowCount ?? 0) > 0;
+  } catch (error) {
+    if (typeof error === "object" && error !== null && (error as { code?: string }).code === UNIQUE_VIOLATION) {
+      throw new ProfileConflictError("Email already in use");
+    }
+    throw error;
+  }
+}
+
+export type UserApp = {
+  id: string;
+  name: string;
+  owned: boolean;
+  collaborative: boolean;
+  published: boolean;
+  createdAt: string;
+};
+
+/**
+ * Every app the user has an instance of — the ones they own and the ones shared
+ * with them. Ordered newest first.
+ */
+export async function listUserApps(authSub: string): Promise<UserApp[]> {
+  const result = await database().query<{
+    uuid: string;
+    name: string;
+    owned: boolean;
+    database_mode: string;
+    published: boolean;
+    created_at: Date;
+  }>(`
+    select a.uuid, a.name, a.database_mode, a.owner = u.id as owned,
+           a.live_url is not null as published, a.created_at
+    from app a
+    join app_user_instance instance on instance.app_id = a.id
+    join "user" u on u.id = instance.user_id
+    where u.auth_sub = $1
+    order by a.created_at desc
+  `, [authSub]);
+  return result.rows.map((row) => ({
+    id: row.uuid,
+    name: row.name,
+    owned: row.owned,
+    collaborative: row.database_mode === "collaborative",
+    published: row.published,
+    createdAt: row.created_at.toISOString(),
+  }));
+}

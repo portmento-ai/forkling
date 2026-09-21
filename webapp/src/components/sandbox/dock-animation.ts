@@ -13,6 +13,8 @@ export type DockAnimation = {
   openDuration: number
   /** Track collapse, in ms. Usually shorter — a slow close reads as lag. */
   closeDuration: number
+  /** How long the dock stays open after the pointer leaves, in ms. */
+  closeDelay: number
   /** CSS timing function applied to the track and its contents. */
   ease: string
   /** Delay added per control as the row builds. `0` disables the stagger. */
@@ -24,12 +26,13 @@ export type DockAnimation = {
 }
 
 export const DEFAULT_DOCK_ANIMATION: DockAnimation = {
-  openDuration: 500,
-  closeDuration: 200,
+  openDuration: 1000,
+  closeDuration: 700,
+  closeDelay: 300,
   ease: "cubic-bezier(0.32, 0.72, 0, 1)",
-  stagger: 35,
+  stagger: 75,
   shift: 4,
-  revealDuration: 200,
+  revealDuration: 230,
 }
 
 export const EASING_PRESETS = [

@@ -2,25 +2,24 @@ import {
   Activity,
   Boxes,
   Code,
-  CreditCard,
   Database,
   History,
+  LayoutGrid,
   Link2,
   Plug,
-  Settings2,
   Snowflake,
   SquareArrowOutUpRight,
   Table,
   TerminalSquare,
   User,
   UserRound,
-  Users,
   type LucideIcon,
 } from "lucide-react"
 
 /**
- * Placeholder content for the dock panels. Everything here is mock data — no
- * field is wired to a backend yet.
+ * Content for the dock panels. The Account panel's Profile tab is wired to a
+ * real component (see `content`); everything below it is still mock data with
+ * no field bound to a backend.
  */
 
 export type PanelField = {
@@ -68,6 +67,11 @@ export type PanelTab = {
   label: string
   icon: LucideIcon
   groups: PanelGroup[]
+  /**
+   * Opts the tab out of the `groups` renderer and into a real, wired component.
+   * Kept as a key rather than a component reference so this stays a data module.
+   */
+  content?: "profile" | "apps"
 }
 
 export type PanelSection = {
@@ -92,99 +96,6 @@ export const DOCK_PANELS: readonly DockPanel[] = [
     title: "Account",
     sections: [
       {
-        id: "organization",
-        label: "Organization settings",
-        tabs: [
-          {
-            id: "general",
-            label: "General settings",
-            icon: Settings2,
-            groups: [
-              {
-                kind: "fields",
-                title: "Organization",
-                description: "How this workspace is identified.",
-                fields: [
-                  {
-                    id: "org-name",
-                    label: "Name",
-                    kind: "text",
-                    value: "Portmento",
-                  },
-                  {
-                    id: "org-slug",
-                    label: "URL slug",
-                    kind: "text",
-                    value: "portmento",
-                    description: "Used in workspace links.",
-                  },
-                ],
-                action: "Save changes",
-              },
-            ],
-          },
-          {
-            id: "members",
-            label: "Members",
-            icon: Users,
-            groups: [
-              {
-                kind: "rows",
-                title: "Members",
-                description: "People with access to this workspace.",
-                rows: [
-                  {
-                    id: "m1",
-                    title: "morgan@portmento.ai",
-                    meta: "Joined Mar 2026",
-                    badge: "Owner",
-                  },
-                  {
-                    id: "m2",
-                    title: "dev@portmento.ai",
-                    meta: "Joined Apr 2026",
-                    badge: "Admin",
-                  },
-                  {
-                    id: "m3",
-                    title: "design@portmento.ai",
-                    meta: "Invited",
-                    badge: "Pending",
-                  },
-                ],
-              },
-            ],
-          },
-          {
-            id: "billing",
-            label: "Billing & add-ons",
-            icon: CreditCard,
-            groups: [
-              {
-                kind: "fields",
-                title: "Plan",
-                fields: [
-                  {
-                    id: "plan",
-                    label: "Current plan",
-                    kind: "readonly",
-                    value: "Team — $20 per seat / month",
-                  },
-                  {
-                    id: "annual",
-                    label: "Annual billing",
-                    kind: "switch",
-                    description: "Save 20% by paying yearly.",
-                    checked: false,
-                  },
-                ],
-                action: "Manage billing",
-              },
-            ],
-          },
-        ],
-      },
-      {
         id: "account",
         label: "Account settings",
         tabs: [
@@ -192,63 +103,15 @@ export const DOCK_PANELS: readonly DockPanel[] = [
             id: "profile",
             label: "Profile",
             icon: UserRound,
-            groups: [
-              {
-                kind: "fields",
-                title: "Name",
-                description: "Change the first and last name shown across the app.",
-                fields: [
-                  {
-                    id: "first-name",
-                    label: "First name",
-                    kind: "text",
-                    placeholder: "Morgan",
-                  },
-                  {
-                    id: "last-name",
-                    label: "Last name",
-                    kind: "text",
-                    placeholder: "Kidner",
-                  },
-                ],
-                action: "Save",
-              },
-              {
-                kind: "fields",
-                title: "Settings",
-                description: "Customize your account details.",
-                fields: [
-                  {
-                    id: "email",
-                    label: "Email",
-                    kind: "email",
-                    value: "morgan@portmento.ai",
-                  },
-                  {
-                    id: "new-password",
-                    label: "New password",
-                    kind: "password",
-                    placeholder: "••••••••",
-                  },
-                  {
-                    id: "confirm-password",
-                    label: "Confirm new password",
-                    kind: "password",
-                    placeholder: "••••••••",
-                  },
-                ],
-                action: "Update",
-              },
-              {
-                kind: "danger",
-                title: "Delete account",
-                description:
-                  "Permanently remove your account and all its contents. Any organizations left without a member are deleted too. This is not recoverable.",
-                confirm: "morgan@portmento.ai",
-                placeholder: "Enter your email",
-                action: "Delete account",
-              },
-            ],
+            content: "profile",
+            groups: [],
+          },
+          {
+            id: "apps",
+            label: "Apps",
+            icon: LayoutGrid,
+            content: "apps",
+            groups: [],
           },
         ],
       },

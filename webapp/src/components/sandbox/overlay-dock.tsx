@@ -106,7 +106,27 @@ export function OverlayDock({
     return () => window.removeEventListener("blur", onWindowBlur)
   }, [panelOpen, handle])
 
+  // Hold the dock open for a beat after the pointer leaves, so clipping a
+  // corner on the way past doesn't collapse it. Re-entering cancels the
+  // pending close; the X button still collapses immediately.
+  const closeTimer = React.useRef<number | undefined>(undefined)
+  React.useEffect(() => () => window.clearTimeout(closeTimer.current), [])
+
+  function onPointerEnter() {
+    window.clearTimeout(closeTimer.current)
+    setHovered(true)
+  }
+
+  function onPointerLeave() {
+    window.clearTimeout(closeTimer.current)
+    closeTimer.current = window.setTimeout(() => {
+      setHovered(false)
+      setDismissed(false)
+    }, animation.closeDelay)
+  }
+
   function dismiss() {
+    window.clearTimeout(closeTimer.current)
     handle.close()
     setDismissed(true)
   }
@@ -117,11 +137,8 @@ export function OverlayDock({
         ref={dockRef}
         style={dockAnimationStyle(animation)}
         data-expanded={expanded}
-        onPointerEnter={() => setHovered(true)}
-        onPointerLeave={() => {
-          setHovered(false)
-          setDismissed(false)
-        }}
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onPointerLeave}
         className={`group/dock pointer-events-auto absolute right-4 bottom-4 flex items-center gap-2 rounded-full p-2 ${SURFACE}`}
       >
         {/* Anchor. The container is pinned right, so the track below grows

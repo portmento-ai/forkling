@@ -9,7 +9,10 @@ import {
   type DockPanel,
   type PanelField,
   type PanelGroup,
+  type PanelTab,
 } from "@/components/sandbox/dock-panels"
+import { AppsSettings } from "@/components/sandbox/apps-settings"
+import { ProfileSettings } from "@/components/sandbox/profile-settings"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -31,8 +34,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
 /**
  * One dock panel: a vertical `Tabs` rail on the left for the sub-menu, the
- * selected tab's content on the right. All values are placeholders and the
- * inputs are uncontrolled — nothing is wired to a backend.
+ * selected tab's content on the right. A tab with `content` set renders a real,
+ * wired component; the rest are still placeholders with uncontrolled inputs.
  */
 export function DockPanel({ panel }: { panel: DockPanel }) {
   const [tab, setTab] = React.useState(() => firstTabId(panel))
@@ -102,9 +105,13 @@ export function DockPanel({ panel }: { panel: DockPanel }) {
           <TabsContent key={item.id} value={item.id} className="h-full min-h-0">
             <ScrollArea className="h-full">
               <div className="flex flex-col gap-4 p-5">
-                {item.groups.map((group, index) => (
-                  <PanelGroupCard key={index} group={group} />
-                ))}
+                {item.content ? (
+                  <TabContent content={item.content} />
+                ) : (
+                  item.groups.map((group, index) => (
+                    <PanelGroupCard key={index} group={group} />
+                  ))
+                )}
               </div>
             </ScrollArea>
           </TabsContent>
@@ -112,6 +119,16 @@ export function DockPanel({ panel }: { panel: DockPanel }) {
       </Tabs>
     </div>
   )
+}
+
+/** A tab that opted out of the placeholder `groups` renderer. */
+function TabContent({ content }: { content: NonNullable<PanelTab["content"]> }) {
+  switch (content) {
+    case "profile":
+      return <ProfileSettings />
+    case "apps":
+      return <AppsSettings />
+  }
 }
 
 function PanelGroupCard({ group }: { group: PanelGroup }) {

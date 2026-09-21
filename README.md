@@ -24,6 +24,17 @@ The JSON keys in Secrets Manager must match the settings aliases, such as
 inject those same keys as environment variables, which take precedence over
 the AWS source.
 
+## Local developer logs
+
+Run the standalone Vercel-style Compose log console in a separate terminal:
+
+```bash
+cd dev-panel && npm run dev
+```
+
+Open <http://127.0.0.1:3001>. See [the dev panel notes](docs/local-compose-logs.md)
+for service filtering, stream behavior, and local configuration.
+
 ## Getting Started
 
 First, run the development server:

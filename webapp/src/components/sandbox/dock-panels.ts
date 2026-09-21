@@ -88,6 +88,12 @@ export type DockPanel = {
   sections: PanelSection[]
 }
 
+/**
+ * What a dock trigger asks the popover to show. `tabId` opens the panel on a
+ * specific tab instead of its first one; the app tile uses it to land on Apps.
+ */
+export type DockTarget = { panelId: string; tabId?: string }
+
 export const DOCK_PANELS: readonly DockPanel[] = [
   {
     id: "account",

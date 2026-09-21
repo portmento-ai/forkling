@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation"
 import { LayoutGrid, TriangleAlert } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { AppTileArt } from "@/components/sandbox/app-tile"
 import {
   Empty,
   EmptyDescription,
@@ -193,10 +194,9 @@ function AppTile({ app }: { app: UserApp }) {
       onClick={() => router.push(`/apps/${app.id}`)}
       className="group flex flex-col gap-2 text-left outline-none disabled:cursor-default"
     >
-      {/* Placeholder artwork until apps carry their own icon. */}
-      <div
+      <AppTileArt
         className={cn(
-          "aspect-square w-full rounded-2xl bg-foreground ring-1 ring-foreground/10 transition-transform",
+          "aspect-square w-full rounded-2xl transition-transform",
           openable && "group-hover:-translate-y-0.5 group-focus-visible:ring-2 group-focus-visible:ring-ring",
           !app.published && "opacity-40",
           current && "ring-2 ring-foreground"

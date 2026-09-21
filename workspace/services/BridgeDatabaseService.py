@@ -1,5 +1,7 @@
 import httpx
 
+from correlation import correlation_headers
+
 
 class BridgeDatabaseError(Exception):
     pass
@@ -30,7 +32,7 @@ class BridgeDatabaseService:
             response = httpx.request(
                 method,
                 f"{self.config.bridge_url.rstrip('/')}{path}",
-                headers={"Authorization": f"Bearer {self.config.bridge_api_token.get_secret_value()}"},
+                headers=correlation_headers({"Authorization": f"Bearer {self.config.bridge_api_token.get_secret_value()}"}),
                 timeout=35,
             )
         except httpx.HTTPError as error:

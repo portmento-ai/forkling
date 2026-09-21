@@ -1,6 +1,7 @@
 import "server-only";
 
 import { appDatabaseContext } from "./appDatabase";
+import { correlationHeaders } from "./correlation";
 
 export class NeonBridgeError extends Error {
   constructor(readonly status: number, message: string) {
@@ -31,6 +32,7 @@ export async function executeNeonQuery(
   authSub: string,
   sql: string,
   parameters: unknown[],
+  correlationId: string,
 ): Promise<NeonQueryResult> {
   const context = await appDatabaseContext(appId, authSub);
   if (!context) throw new NeonBridgeError(404, "App access was not found");
@@ -38,7 +40,7 @@ export async function executeNeonQuery(
   if (!context.neonConnectionUri) throw new NeonBridgeError(503, "The collaborative database is still being provisioned");
   const response = await fetch(`${bridgeUrl()}/internal/postgres/v1/queries`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${bridgeToken()}`, "Content-Type": "application/json" },
+    headers: correlationHeaders(correlationId, { Authorization: `Bearer ${bridgeToken()}`, "Content-Type": "application/json" }),
     body: JSON.stringify({ connectionUri: context.neonConnectionUri, sql, parameters }),
     cache: "no-store",
   });

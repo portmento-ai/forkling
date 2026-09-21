@@ -26,6 +26,7 @@ from workspace.services.FileService import FileService
 from workspace.services.BridgeDatabaseService import BridgeDatabaseService, BridgeDatabaseError
 from workspace.services.BuildDestination import PublishedVersion
 from workspace.services.BuildDestinationFactory import create_build_destination
+from correlation import ensure_correlation_id
 
 
 logger = logging.getLogger(__name__)
@@ -336,7 +337,7 @@ credentials, or Composio identifiers in SDK calls.
                 result = self.finish_build(user_id, app_id, build_id, artifact, logs)
                 logger.info("Build %s stored revision %s", build_id, result["revision"])
             except Exception as exc:
-                error = str(exc)[-16000:]
+                error = f"{str(exc)[-15800:]} (correlation_id: {ensure_correlation_id()})"
                 logger.error("Build %s failed (%s): %s", build_id, type(exc).__name__, error)
                 return self.fail_build(user_id, app_id, build_id, error)
             if activate:

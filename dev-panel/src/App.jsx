@@ -14,6 +14,10 @@ function logLevel(message, fallback) {
   return fallback || "info";
 }
 
+function isHealthCheck(entry) {
+  return /\b(?:health(?:z)?|ready(?:z)?|live(?:z)?|ping)\b|\/(?:health|healthz|ready|readyz|live|livez|ping)(?:[/?\s]|$)/i.test(entry.message);
+}
+
 function isAtBottom(element) {
   return element.scrollHeight - element.scrollTop - element.clientHeight <= bottomThreshold;
 }
@@ -23,6 +27,7 @@ export function App() {
   const [service, setService] = useState("all");
   const [level, setLevel] = useState("all");
   const [query, setQuery] = useState("");
+  const [hideHealthChecks, setHideHealthChecks] = useState(false);
   const [logs, setLogs] = useState([]);
   const [connection, setConnection] = useState("Connecting");
   const [autoFollow, setAutoFollow] = useState(true);
@@ -43,9 +48,10 @@ export function App() {
     return logs.filter((entry) => {
       if (service !== "all" && entry.service !== service) return false;
       if (level !== "all" && logLevel(entry.message, entry.level) !== level) return false;
+      if (hideHealthChecks && isHealthCheck(entry)) return false;
       return !normalizedQuery || `${entry.service} ${entry.level} ${entry.message}`.toLocaleLowerCase().includes(normalizedQuery);
     });
-  }, [level, logs, query, service]);
+  }, [hideHealthChecks, level, logs, query, service]);
 
   const loadServices = useCallback(async () => {
     try {
@@ -141,13 +147,14 @@ export function App() {
         <label className="select-control"><span>Service</span><select value={service} onChange={(event) => selectService(event.target.value)}><option value="all">All services</option>{services.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
         <label className="select-control"><span>Level</span><select value={level} onChange={(event) => setLevel(event.target.value)}><option value="all">All levels</option><option value="error">Errors</option><option value="warning">Warnings</option><option value="info">Info</option><option value="debug">Debug</option></select></label>
         <input className="search-control" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search logs…" type="search" />
+        <button className={`filter-button ${hideHealthChecks ? "active" : ""}`} aria-pressed={hideHealthChecks} onClick={() => setHideHealthChecks((current) => !current)}>{hideHealthChecks ? "Health checks hidden" : "Hide health checks"}</button>
         <button className={`live-button ${autoFollow ? "active" : ""}`} onClick={() => setAutoFollow((current) => !current)}>{autoFollow ? "Pause auto-scroll" : "Resume auto-scroll"}</button>
         <button className="icon-button" onClick={refresh} aria-label="Refresh logs" title="Refresh logs">⟳</button>
         <button className="icon-button" onClick={download} aria-label="Download visible logs" title="Download visible logs">⇩</button>
       </div>
-      <div className="table-header"><span>Time</span><span>Service</span><span>Level</span><span>Message</span></div>
+      <div className="table-header"><span>Time</span><span>Service</span><span>Level</span><span>Correlation ID</span><span>Message</span></div>
       <section className="log-view" ref={logView} onScroll={onScroll} aria-live="polite">
-        {filteredLogs.length ? <div className="log-list">{filteredLogs.map((entry) => <article className="log-row" key={entry.id}><time dateTime={entry.timestamp}>{formatTime(entry.timestamp)}</time><span className="row-service"><i className="service-dot live" />{entry.service}</span><span className={`level-badge ${entry.level}`}>{entry.level}</span><pre>{entry.message || " "}</pre></article>)}</div> : <div className="empty-state"><div className="empty-icon">⌘</div><h1>{error ? "Couldn’t connect to Docker Compose" : connection === "Paused" ? "Log stream paused" : "Waiting for service logs"}</h1><p>{error || "Start the Compose stack and new log lines will appear here."}</p>{error && <button onClick={refresh}>Try again</button>}</div>}
+        {filteredLogs.length ? <div className="log-list">{filteredLogs.map((entry) => <article className="log-row" key={entry.id}><time dateTime={entry.timestamp}>{formatTime(entry.timestamp)}</time><span className="row-service"><i className="service-dot live" />{entry.service}</span><span className={`level-badge ${entry.level}`}>{entry.level}</span><code className="correlation-id" title={entry.correlationId || undefined}>{entry.correlationId || "—"}</code><pre>{entry.message || " "}</pre></article>)}</div> : <div className="empty-state"><div className="empty-icon">⌘</div><h1>{error ? "Couldn’t connect to Docker Compose" : connection === "Paused" ? "Log stream paused" : "Waiting for service logs"}</h1><p>{error || "Start the Compose stack and new log lines will appear here."}</p>{error && <button onClick={refresh}>Try again</button>}</div>}
       </section>
       <footer className="statusbar"><i className={connection === "Live" ? "live" : connection === "Disconnected" ? "error" : ""} /><span>{connection}</span><b /><span>{service === "all" ? "All services" : service}</span><span className="status-spacer" /><span>{filteredLogs.length.toLocaleString()} lines</span>{!atBottom && autoFollow && <button className="jump-button" onClick={() => scrollToBottom("smooth")}>Jump to newest</button>}</footer>
     </section>

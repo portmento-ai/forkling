@@ -7,6 +7,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from correlation import CorrelationIdFilter, set_correlation_id
+
 from smol import ConnectOptions, ExecOptions, Machine, MachineConfig, ResourceSpec
 
 
@@ -151,5 +153,8 @@ def _read_options(path: Path) -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    set_correlation_id(__import__("os").getenv("FORKLING_CORRELATION_ID"))
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s correlation_id=%(correlation_id)s %(name)s %(message)s")
+    for handler in logging.getLogger().handlers:
+        handler.addFilter(CorrelationIdFilter())
     main()

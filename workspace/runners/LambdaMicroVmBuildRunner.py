@@ -7,6 +7,8 @@ import boto3
 import httpx
 from botocore.config import Config
 
+from correlation import correlation_headers
+
 
 logger = logging.getLogger(__name__)
 
@@ -112,10 +114,10 @@ class LambdaMicroVmBuildRunner:
         with httpx.Client(timeout=timeout) as client:
             response = client.post(
                 f"{url.rstrip('/')}/build",
-                headers={
+                headers=correlation_headers({
                     "X-aws-proxy-auth": token,
                     "X-aws-proxy-port": str(self.config.lambda_microvm_port),
-                },
+                }),
                 json={
                     "sourceUrl": source_url,
                     "artifactUrl": artifact_url,

@@ -9,28 +9,31 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from sqlalchemy import text
 
+from correlation import correlation_headers, ensure_correlation_id
+
 from auth import authorize_app, current_auth_sub, current_user_id
 from config import settings
 from database import SessionLocal
 
 
 async def _workspace_request(method: str, path: str, user_id: UUID, **kwargs) -> dict | None:
-    headers = {
+    headers = correlation_headers({
         "Authorization": f"Bearer {settings.workspace_api_token.get_secret_value()}",
         "X-User-ID": str(user_id),
         "X-Auth-Sub": current_auth_sub(),
-    }
+    })
     try:
         async with httpx.AsyncClient(base_url=settings.workspace_url, timeout=60) as client:
             response = await client.request(method, path, headers=headers, **kwargs)
     except httpx.HTTPError as error:
-        raise ToolError(f"Workspace service is unavailable: {error}") from error
+        raise ToolError(f"Workspace service is unavailable: {error} (correlation_id: {ensure_correlation_id()})") from error
     if response.is_error:
         try:
             detail = response.json().get("detail", response.text)
         except ValueError:
             detail = response.text
-        raise ToolError(f"Workspace service error ({response.status_code}): {detail}")
+        correlation_id = response.headers.get("X-Correlation-ID", ensure_correlation_id())
+        raise ToolError(f"Workspace service error ({response.status_code}): {detail} (correlation_id: {correlation_id})")
     return response.json() if response.content else None
 
 
@@ -93,18 +96,19 @@ def _database_target(app_id: str, database: str | None) -> DatabaseTarget:
 
 
 async def _bridge_request(method: str, path: str, **kwargs) -> object:
-    headers = {"Authorization": f"Bearer {settings.sqlite_manager_api_token.get_secret_value()}"}
+    headers = correlation_headers({"Authorization": f"Bearer {settings.sqlite_manager_api_token.get_secret_value()}"})
     try:
         async with httpx.AsyncClient(base_url=settings.sqlite_manager_url, timeout=95) as client:
             response = await client.request(method, path, headers=headers, **kwargs)
     except httpx.HTTPError as error:
-        raise ToolError(f"Database service is unavailable: {error}") from error
+        raise ToolError(f"Database service is unavailable: {error} (correlation_id: {ensure_correlation_id()})") from error
     if response.is_error:
         try:
             detail = response.json().get("detail", response.text)
         except ValueError:
             detail = response.text
-        raise ToolError(f"Database service error ({response.status_code}): {detail}")
+        correlation_id = response.headers.get("X-Correlation-ID", ensure_correlation_id())
+        raise ToolError(f"Database service error ({response.status_code}): {detail} (correlation_id: {correlation_id})")
     return response.json() if response.content else None
 
 

@@ -22,6 +22,7 @@ from psycopg.rows import dict_row
 from psycopg import RawCursor
 
 from .config import settings
+from correlation import CorrelationIdFilter, CorrelationIdMiddleware, correlation_headers
 
 DATABASE_ROOT = settings.sqlite_manager_root.resolve()
 DATABASE_TOKEN = settings.sqlite_manager_api_token.get_secret_value() if settings.sqlite_manager_api_token else None
@@ -36,8 +37,15 @@ READ_ONLY_SQL = re.compile(r"^\s*(?:select|explain)\b", re.IGNORECASE)
 security = HTTPBearer(auto_error=False)
 locks: defaultdict[Path, threading.Lock] = defaultdict(threading.Lock)
 logger = logging.getLogger(__name__)
+if not logger.handlers:
+    handler = logging.StreamHandler()
+    handler.addFilter(CorrelationIdFilter())
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s correlation_id=%(correlation_id)s %(name)s %(message)s"))
+    logger.addHandler(handler)
+    logger.propagate = False
 
 app = FastAPI(title="Forkling SQLite Manager")
+app.add_middleware(CorrelationIdMiddleware)
 
 
 class QueryRequest(BaseModel):
@@ -167,7 +175,7 @@ def neon_request(method: str, path: str, **kwargs) -> dict:
     if not NEON_API_KEY or not NEON_REGION_ID:
         raise HTTPException(503, "Neon is not configured")
     try:
-        response = httpx.request(method, f"https://console.neon.tech/api/v2{path}", headers={"Authorization": f"Bearer {NEON_API_KEY}"}, timeout=30, **kwargs)
+        response = httpx.request(method, f"https://console.neon.tech/api/v2{path}", headers=correlation_headers({"Authorization": f"Bearer {NEON_API_KEY}"}), timeout=30, **kwargs)
     except httpx.HTTPError as error:
         raise HTTPException(503, "Neon is unavailable") from error
     if response.is_error:

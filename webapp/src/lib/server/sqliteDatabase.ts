@@ -1,6 +1,7 @@
 import "server-only";
 
 import { appDatabaseContext } from "./appDatabase";
+import { correlationHeaders } from "./correlation";
 
 export class SqliteBridgeError extends Error {
   constructor(readonly status: number, message: string) {
@@ -37,6 +38,7 @@ export async function executeSqliteQuery(
   authSub: string,
   sql: string,
   parameters: unknown[],
+  correlationId: string,
 ): Promise<SqliteQueryResult> {
   const context = await appDatabaseContext(appId, authSub);
   if (!context) throw new SqliteBridgeError(404, "App access was not found");
@@ -46,10 +48,10 @@ export async function executeSqliteQuery(
     `${managerUrl()}/internal/sqlite/v1/apps/${encodeURIComponent(appId)}/users/${encodeURIComponent(context.forklingUserId)}/queries`,
     {
       method: "POST",
-      headers: {
+      headers: correlationHeaders(correlationId, {
         Authorization: `Bearer ${managerToken()}`,
         "Content-Type": "application/json",
-      },
+      }),
       body: JSON.stringify({ sql, parameters }),
       cache: "no-store",
     },

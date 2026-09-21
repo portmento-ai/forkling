@@ -10,6 +10,8 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
+from correlation import current_correlation_id
+
 
 logger = logging.getLogger(__name__)
 LATENCY_SAMPLE_RATE = 0.25
@@ -131,6 +133,8 @@ class SmolBuildRunner:
     def _worker_environment(self) -> dict[str, str]:
         """Pass cloud credentials only to the short-lived SDK worker."""
         environment = os.environ.copy()
+        if correlation_id := current_correlation_id():
+            environment["FORKLING_CORRELATION_ID"] = correlation_id
         if self.config.smol_target == "cloud":
             environment["SMOL_CLOUD_TOKEN"] = self.config.smol_cloud_token.get_secret_value()
             if self.config.smol_cloud_url:

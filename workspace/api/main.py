@@ -3,6 +3,7 @@ import os
 
 from fastapi import FastAPI
 
+from correlation import CorrelationIdFilter, CorrelationIdMiddleware
 from workspace.api.RequestLimitMiddleware import RequestLimitMiddleware
 from workspace.api import apps, builds, health, users
 from workspace.api.dependencies import get_service
@@ -19,7 +20,8 @@ def _configure_workspace_logging() -> None:
         return
 
     handler = logging.StreamHandler()
-    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+    handler.addFilter(CorrelationIdFilter())
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s correlation_id=%(correlation_id)s %(name)s %(message)s"))
     logger.addHandler(handler)
 
 
@@ -27,6 +29,7 @@ _configure_workspace_logging()
 
 app = FastAPI(title="Workspace service", version="0.1.0")
 app.add_middleware(RequestLimitMiddleware)
+app.add_middleware(CorrelationIdMiddleware)
 app.include_router(health.router)
 app.include_router(users.router)
 app.include_router(apps.router)

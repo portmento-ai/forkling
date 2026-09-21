@@ -119,6 +119,8 @@ async function streamLogs(request, response, selectedService) {
     const rawMessage = split?.[2] ?? line;
     const timestampMatch = rawMessage.match(/^(\d{4}-\d\d-\d\dT\S+)\s*(.*)$/);
     const message = timestampMatch?.[2] ?? rawMessage;
+    const correlationMatch = message.match(/\b(?:correlation_id|correlationId|requestId)\s*[=:]\s*["']?([A-Za-z0-9._:-]{8,128})["']?/i)
+      ?? message.match(/["']correlationId["']\s*:\s*["']([A-Za-z0-9._:-]{8,128})["']/);
     const match = message.match(/\b(error|fatal|critical|warn(?:ing)?|debug|info)\b/i);
     const level = fromStderr ? "error" : match?.[1].toLowerCase().startsWith("warn") ? "warning" : match?.[1].toLowerCase() ?? "info";
     writeEvent(response, "log", {
@@ -126,6 +128,7 @@ async function streamLogs(request, response, selectedService) {
       timestamp: timestampMatch ? new Date(timestampMatch[1]).toISOString() : new Date().toISOString(),
       service,
       level,
+      correlationId: correlationMatch?.[1] ?? null,
       message,
     });
   };

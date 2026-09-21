@@ -105,8 +105,29 @@ export default function AppSandbox({ appId, appUrl, databaseDialect }: Props) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tool: `${request.params.provider}.${request.params.action}`, input: request.params.input }),
       });
-      const payload: unknown = await response.json();
-      if (!response.ok || !payload || typeof payload !== "object") {
+      const payload: unknown = await response.json().catch(() => undefined);
+      if (!response.ok) {
+        const message = payload && typeof payload === "object" && typeof (payload as { error?: unknown }).error === "string"
+          ? (payload as { error: string }).error
+          : "Integration execution failed.";
+        console.error("Forkling integration request failed", {
+          appId,
+          requestId,
+          provider: request.params.provider,
+          action: request.params.action,
+          status: response.status,
+          message,
+        });
+        finish(requestId, failure(requestId, "INTEGRATION_EXECUTION_FAILED", message));
+        return;
+      }
+      if (!payload || typeof payload !== "object") {
+        console.error("Forkling integration returned an invalid response", {
+          appId,
+          requestId,
+          provider: request.params.provider,
+          action: request.params.action,
+        });
         finish(requestId, failure(requestId, "INTEGRATION_EXECUTION_FAILED", "Integration execution failed."));
         return;
       }

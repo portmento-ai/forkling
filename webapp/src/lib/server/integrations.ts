@@ -257,7 +257,17 @@ export async function executeIntegration(
       console.error("Composio tool returned an error", { toolkit, tool, error: response.error });
       throw new BridgeError(502, "Composio execution failed");
     }
-    return { status: "executed", app_id: appId, toolkit, tool, result: response.data };
+    return {
+      status: "executed",
+      app_id: appId,
+      toolkit,
+      tool,
+      result: {
+        data: response.data,
+        error: response.error,
+        successful: response.successful,
+      },
+    };
   } catch (error) {
     if (error instanceof BridgeError) throw error;
     console.error("Composio tool execution failed", error);

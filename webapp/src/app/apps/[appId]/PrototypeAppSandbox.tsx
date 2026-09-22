@@ -4,13 +4,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { OverlayDock } from "@/components/sandbox/overlay-dock";
 import { SandboxShell } from "@/components/sandbox/sandbox-shell";
+import {
+  onIntegrationCallback,
+  openConnectPopup,
+  watchConnectPopup,
+} from "@/lib/integration-connect";
 import type { SandboxPermission } from "@/lib/sandbox";
 
 const BRIDGE_CONNECT_MESSAGE = "forkling:bridge:connect";
 const BRIDGE_READY_MESSAGE = "forkling:bridge:ready";
 const BRIDGE_CONNECTED_MESSAGE = "forkling:bridge:connected";
 const BRIDGE_DISCONNECT_MESSAGE = "forkling:bridge:disconnect";
-const INTEGRATION_CALLBACK_MESSAGE = "forkling:integration:callback";
 const BRIDGE_CONNECT_TIMEOUT_MS = 2_000;
 const BRIDGE_CONNECT_RETRY_DELAY_MS = 100;
 const BRIDGE_CONNECT_MAX_ATTEMPTS = 3;
@@ -77,7 +81,7 @@ function isConnection(value: unknown): value is Connection {
 export default function AppSandbox({ appId, appName, appUrl, databaseDialect }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const pending = useRef(new Map<string, PendingExecution>());
-  const popupTimers = useRef(new Map<string, number>());
+  const popupWatchers = useRef(new Map<string, () => void>());
   const executing = useRef(new Set<string>());
   const [status, setStatus] = useState("Loading app");
   const [overlay, setOverlay] = useState<Overlay>(null);
@@ -85,9 +89,8 @@ export default function AppSandbox({ appId, appName, appUrl, databaseDialect }: 
   const finish = useCallback((requestId: string, response: BridgeResponse) => {
     const request = pending.current.get(requestId);
     if (!request) return;
-    const timer = popupTimers.current.get(requestId);
-    if (timer) window.clearInterval(timer);
-    popupTimers.current.delete(requestId);
+    popupWatchers.current.get(requestId)?.();
+    popupWatchers.current.delete(requestId);
     pending.current.delete(requestId);
     setOverlay((current) => current?.requestId === requestId ? null : current);
     setStatus(response.ok ? "App loaded" : "Integration request failed");
@@ -208,18 +211,16 @@ export default function AppSandbox({ appId, appName, appUrl, databaseDialect }: 
         finish(overlay.requestId, failure(overlay.requestId, "AUTHENTICATION_FAILED", message));
         return;
       }
-      const popup = window.open(connectUrl, "forkling-composio-connect", "popup,width=600,height=760");
+      const popup = openConnectPopup(connectUrl);
       if (!popup) {
         finish(overlay.requestId, failure(overlay.requestId, "AUTH_POPUP_BLOCKED", "Allow popups to connect this integration."));
         return;
       }
-      const timer = window.setInterval(() => {
-        if (!popup.closed) return;
-        window.clearInterval(timer);
-        popupTimers.current.delete(overlay.requestId);
+      const stopWatching = watchConnectPopup(popup, () => {
+        popupWatchers.current.delete(overlay.requestId);
         finish(overlay.requestId, failure(overlay.requestId, "USER_CANCELLED", "The connection flow was cancelled."));
-      }, 750);
-      popupTimers.current.set(overlay.requestId, timer);
+      });
+      popupWatchers.current.set(overlay.requestId, stopWatching);
     } catch {
       finish(overlay.requestId, failure(overlay.requestId, "AUTHENTICATION_FAILED", "Could not start the connection flow."));
     }
@@ -274,7 +275,7 @@ export default function AppSandbox({ appId, appName, appUrl, databaseDialect }: 
   useEffect(() => {
     const iframe = frame.current;
     if (!iframe) return;
-    const activePopupTimers = popupTimers.current;
+    const activePopupWatchers = popupWatchers.current;
 
     let phase: BridgePhase = "loading";
     let activeReadyKey: string | undefined;
@@ -429,23 +430,19 @@ export default function AppSandbox({ appId, appName, appUrl, databaseDialect }: 
       window.removeEventListener("message", onBridgeReady);
       iframe.removeEventListener("load", onFrameLoad);
       closeCurrentPort(true);
-      for (const timer of activePopupTimers.values()) window.clearInterval(timer);
-      activePopupTimers.clear();
+      for (const stopWatching of activePopupWatchers.values()) stopWatching();
+      activePopupWatchers.clear();
       failPendingRequests(false);
     };
   }, [appId, appUrl, databaseDialect, finish]);
 
   useEffect(() => {
-    const onCallback = (event: MessageEvent<unknown>) => {
-      if (event.origin !== window.location.origin || !event.data || typeof event.data !== "object") return;
-      if ((event.data as { type?: unknown }).type !== INTEGRATION_CALLBACK_MESSAGE || !overlay || overlay.kind !== "connection") return;
-      const timer = popupTimers.current.get(overlay.requestId);
-      if (timer) window.clearInterval(timer);
-      popupTimers.current.delete(overlay.requestId);
+    return onIntegrationCallback(() => {
+      if (!overlay || overlay.kind !== "connection") return;
+      popupWatchers.current.get(overlay.requestId)?.();
+      popupWatchers.current.delete(overlay.requestId);
       void executePending(overlay.requestId, true);
-    };
-    window.addEventListener("message", onCallback);
-    return () => window.removeEventListener("message", onCallback);
+    });
   }, [executePending, overlay]);
 
   return (

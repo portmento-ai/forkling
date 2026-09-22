@@ -1,25 +1,22 @@
 import {
   Activity,
-  Boxes,
   Code,
   Database,
   History,
   LayoutGrid,
   Link2,
   Plug,
-  Snowflake,
   SquareArrowOutUpRight,
-  Table,
-  TerminalSquare,
   User,
   UserRound,
   type LucideIcon,
 } from "lucide-react"
 
 /**
- * Content for the dock panels. The Account panel's Profile tab is wired to a
- * real component (see `content`); everything below it is still mock data with
- * no field bound to a backend.
+ * Content for the dock panels. The Account panel's Profile and Apps tabs and the
+ * Data and Integrations panels are wired to real components (see `content` and
+ * `dynamic`); the History and Share panels are still mock data with no field
+ * bound to a backend.
  */
 
 export type PanelField = {
@@ -71,13 +68,19 @@ export type PanelTab = {
    * Opts the tab out of the `groups` renderer and into a real, wired component.
    * Kept as a key rather than a component reference so this stays a data module.
    */
-  content?: "profile" | "apps"
+  content?: "profile" | "apps" | "integrations" | "database-overview"
 }
 
 export type PanelSection = {
   id: string
   label: string
   tabs: PanelTab[]
+  /**
+   * Fills the section from the app's live database schema instead of `tabs`,
+   * which stays empty. `dock-panel` fetches the schema and renders one rail item
+   * per table; this module has no way to know what they are.
+   */
+  dynamic?: "tables"
 }
 
 export type DockPanel = {
@@ -127,104 +130,35 @@ export const DOCK_PANELS: readonly DockPanel[] = [
     id: "data",
     label: "Data",
     icon: Database,
-    title: "Database: Local",
+    title: "Database",
     sections: [
       {
         id: "database",
         label: "Database",
         tabs: [
           {
-            id: "connection",
-            label: "Connection",
+            id: "overview",
+            label: "Overview",
             icon: Database,
-            groups: [
-              {
-                kind: "fields",
-                title: "Connection",
-                description: "Where this workspace reads and writes.",
-                fields: [
-                  {
-                    id: "db-host",
-                    label: "Host",
-                    kind: "readonly",
-                    value: "127.0.0.1:5432",
-                  },
-                  {
-                    id: "db-name",
-                    label: "Database",
-                    kind: "readonly",
-                    value: "personalassistant",
-                  },
-                  {
-                    id: "db-ssl",
-                    label: "Require SSL",
-                    kind: "switch",
-                    checked: true,
-                  },
-                ],
-                action: "Test connection",
-              },
-            ],
-          },
-          {
-            id: "tables",
-            label: "Tables",
-            icon: Table,
-            groups: [
-              {
-                kind: "rows",
-                title: "Tables",
-                description: "16 tables in the public schema.",
-                rows: [
-                  { id: "t1", title: "agent_file", meta: "301 rows" },
-                  { id: "t2", title: "chat_session", meta: "87 rows" },
-                  { id: "t3", title: "heartbeat_run", meta: "794 rows" },
-                  { id: "t4", title: "messages", meta: "991 rows" },
-                  { id: "t5", title: "skill", meta: "326 rows" },
-                  { id: "t6", title: "users", meta: "65 rows" },
-                ],
-              },
-            ],
-          },
-          {
-            id: "queries",
-            label: "Queries",
-            icon: TerminalSquare,
-            groups: [
-              {
-                kind: "rows",
-                title: "Recent queries",
-                rows: [
-                  {
-                    id: "q1",
-                    title: "select * from messages order by id desc",
-                    meta: "12ms",
-                    badge: "OK",
-                  },
-                  {
-                    id: "q2",
-                    title: "select count(*) from agent_file",
-                    meta: "4ms",
-                    badge: "OK",
-                  },
-                  {
-                    id: "q3",
-                    title: "update users set plan = 'team'",
-                    meta: "Failed — permission denied",
-                    badge: "Error",
-                  },
-                ],
-              },
-            ],
+            content: "database-overview",
+            groups: [],
           },
         ],
+      },
+      // No tabs of its own: the rail items are this app's tables, which only the
+      // server knows. See `dynamic` above.
+      {
+        id: "tables",
+        label: "Tables",
+        tabs: [],
+        dynamic: "tables",
       },
     ],
   },
   {
     id: "integrations",
     label: "Integrations",
-    icon: Snowflake,
+    icon: Plug,
     title: "Integrations",
     sections: [
       {
@@ -232,37 +166,11 @@ export const DOCK_PANELS: readonly DockPanel[] = [
         label: "Integrations",
         tabs: [
           {
-            id: "connected",
-            label: "Connected",
+            id: "used",
+            label: "This app",
             icon: Plug,
-            groups: [
-              {
-                kind: "rows",
-                title: "Connected services",
-                rows: [
-                  { id: "i1", title: "Snowflake", meta: "Synced 4m ago", badge: "Active" },
-                  { id: "i2", title: "Linear", meta: "Synced 1h ago", badge: "Active" },
-                  { id: "i3", title: "Slack", meta: "Token expired", badge: "Error" },
-                ],
-              },
-            ],
-          },
-          {
-            id: "available",
-            label: "Available",
-            icon: Boxes,
-            groups: [
-              {
-                kind: "rows",
-                title: "Available",
-                description: "Connect a service to sync it into this workspace.",
-                rows: [
-                  { id: "a1", title: "GitHub", meta: "Repositories and pull requests" },
-                  { id: "a2", title: "Notion", meta: "Pages and databases" },
-                  { id: "a3", title: "Stripe", meta: "Customers and invoices" },
-                ],
-              },
-            ],
+            groups: [],
+            content: "integrations",
           },
         ],
       },

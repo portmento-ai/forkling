@@ -134,7 +134,7 @@
 .site-header { position: relative; z-index: 20; height: 3.5rem; display: flex; align-items: center; justify-content: space-between; padding: 0 1rem; border-bottom: 1px solid var(--border); background: var(--background); }
 .site-header a { color: inherit; font-weight: 700; text-decoration: none; }
 .site-header button { border: 0; border-radius: .375rem; padding: .45rem .7rem; color: #fff; background: #155eef; cursor: pointer; }
-.home-page, .setup-error, .integration-callback { padding: 2rem; }
+.setup-error, .integration-callback { padding: 2rem; }
 .integration-overlay { pointer-events: auto; position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 1.5rem; background: rgb(16 24 40 / 62%); backdrop-filter: blur(3px); }
 .integration-dialog { width: min(100%, 28rem); padding: 1.5rem; border-radius: .75rem; background: #fff; box-shadow: 0 1.5rem 4rem rgb(16 24 40 / 28%); }
 .integration-dialog h1 { margin: 0 0 .75rem; font-size: 1.25rem; }

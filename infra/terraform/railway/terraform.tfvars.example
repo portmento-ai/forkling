@@ -11,4 +11,3 @@ published_builds_bucket = "your-published-builds-bucket"
 
 oauth_issuer_url      = "https://your-issuer/"
 oauth_jwks_url        = "https://your-issuer/.well-known/jwks.json"
-oauth_required_scopes = "openid profile email"

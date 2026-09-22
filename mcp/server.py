@@ -13,6 +13,7 @@ from mcp.server.auth.settings import AuthSettings
 
 from packages.correlation import CorrelationIdFilter
 from config import settings
+from correlation import InboundCorrelationMiddleware
 from oauth_auth import OidcJwtTokenVerifier
 from tools import register_tools
 
@@ -31,18 +32,30 @@ mcp = MCPServer(
     auth=AuthSettings(
         issuer_url=settings.oauth_issuer_url,
         resource_server_url=settings.oauth_resource_url,
-        required_scopes=settings.required_oauth_scopes,
         validate_token_resource=True,
     ),
 )
 register_tools(mcp)
+mcp.middleware.insert(0, InboundCorrelationMiddleware())
 
 
 def _configure_logging() -> None:
-    logging.basicConfig(level=os.getenv("MCP_LOG_LEVEL", "INFO").upper(), format="%(asctime)s %(levelname)s correlation_id=%(correlation_id)s %(name)s %(message)s")
+    level = os.getenv("MCP_LOG_LEVEL", "INFO").upper()
+    format_string = "%(asctime)s %(levelname)s correlation_id=%(correlation_id)s %(name)s %(message)s"
+    formatter = logging.Formatter(format_string)
+    logging.basicConfig(level=level, format=format_string)
     for handler in logging.getLogger().handlers:
         if not any(isinstance(existing, CorrelationIdFilter) for existing in handler.filters):
             handler.addFilter(CorrelationIdFilter())
+
+    request_logger = logging.getLogger("tools")
+    request_logger.setLevel(level)
+    request_logger.propagate = False
+    if not request_logger.handlers:
+        handler = logging.StreamHandler()
+        handler.addFilter(CorrelationIdFilter())
+        handler.setFormatter(formatter)
+        request_logger.addHandler(handler)
 
 
 _configure_logging()

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { createReadStream, existsSync } from "node:fs";
+import { createReadStream, existsSync, readFile } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,9 @@ const composePath = process.env.DEV_COMPOSE_FILE
   ? path.resolve(process.env.DEV_COMPOSE_FILE)
   : path.join(repositoryRoot, "docker-compose.yml");
 const port = Number.parseInt(process.env.DEV_PANEL_API_PORT ?? process.env.DEV_PANEL_PORT ?? "3001", 10);
+const uatReportPath = process.env.UAT_REPORT_FILE
+  ? path.resolve(process.env.UAT_REPORT_FILE)
+  : path.join(repositoryRoot, "scripts", "uat", "reports", "latest.json");
 
 function isLoopback(address = "") {
   return address === "127.0.0.1" || address === "::1" || address.startsWith("::ffff:127.");
@@ -54,6 +57,20 @@ async function listServices(response) {
     json(response, 200, { services });
   } catch {
     json(response, 503, { error: "Docker Compose CLI is unavailable. Install Docker Desktop and try again." });
+  }
+}
+
+async function latestUatReport(response) {
+  if (!existsSync(uatReportPath)) {
+    json(response, 200, { report: null });
+    return;
+  }
+  try {
+    const value = JSON.parse(await new Promise((resolve, reject) => readFile(uatReportPath, "utf8", (error, data) => error ? reject(error) : resolve(data))));
+    if (!value || typeof value !== "object") throw new Error("Report was not an object");
+    json(response, 200, { report: value });
+  } catch {
+    json(response, 503, { error: "Could not read the latest UAT report. Run the UAT again." });
   }
 }
 
@@ -177,6 +194,10 @@ const server = createServer(async (request, response) => {
       return;
     }
     await listServices(response);
+    return;
+  }
+  if (request.method === "GET" && url.pathname === "/api/uat/latest") {
+    await latestUatReport(response);
     return;
   }
   if (request.method === "GET" && url.pathname === "/api/logs") {

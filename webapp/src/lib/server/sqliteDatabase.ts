@@ -25,8 +25,8 @@ function managerUrl(): string {
 }
 
 function managerToken(): string {
-  const value = process.env.SQLITE_MANAGER_API_TOKEN;
-  if (!value) throw new SqliteBridgeError(503, "SQLITE_MANAGER_API_TOKEN is not configured");
+  const value = process.env.BRIDGE_API_TOKEN;
+  if (!value) throw new SqliteBridgeError(503, "BRIDGE_API_TOKEN is not configured");
   return value;
 }
 

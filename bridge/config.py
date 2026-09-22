@@ -30,7 +30,7 @@ class BridgeSettings(BaseSettings):
         )
 
     sqlite_manager_root: Path = Field(default=Path("/data/sqlite"), validation_alias="SQLITE_MANAGER_ROOT")
-    sqlite_manager_api_token: SecretStr | None = Field(default=None, validation_alias="SQLITE_MANAGER_API_TOKEN")
+    bridge_api_token: SecretStr | None = Field(default=None, validation_alias="BRIDGE_API_TOKEN")
     neon_api_key: SecretStr | None = Field(default=None, validation_alias="NEON_API_KEY")
     neon_region_id: str | None = Field(default=None, validation_alias="NEON_REGION_ID")
     neon_org_id: str | None = Field(default=None, validation_alias="NEON_ORG_ID")

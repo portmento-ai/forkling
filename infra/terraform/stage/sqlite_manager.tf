@@ -132,7 +132,7 @@ resource "aws_ecs_task_definition" "bridge" {
     stopTimeout  = 60
     portMappings = [{ containerPort = 8010, hostPort = 8010, protocol = "tcp" }]
     mountPoints  = [{ sourceVolume = "sqlite", containerPath = "/data/sqlite" }]
-    secrets      = [for key in ["SQLITE_MANAGER_API_TOKEN", "NEON_API_KEY", "NEON_REGION_ID", "NEON_ORG_ID"] : { name = key, valueFrom = "${data.aws_secretsmanager_secret.bridge_config.arn}:${key}::" }]
+    secrets      = [for key in ["BRIDGE_API_TOKEN", "NEON_API_KEY", "NEON_REGION_ID", "NEON_ORG_ID"] : { name = key, valueFrom = "${data.aws_secretsmanager_secret.bridge_config.arn}:${key}::" }]
     logConfiguration = {
       logDriver = "awslogs"
       options = {

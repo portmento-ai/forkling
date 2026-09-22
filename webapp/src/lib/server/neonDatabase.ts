@@ -25,7 +25,7 @@ function bridgeUrl(): string {
 }
 
 function bridgeToken(): string {
-  const value = process.env.SQLITE_MANAGER_API_TOKEN;
+  const value = process.env.BRIDGE_API_TOKEN;
   if (!value) throw new NeonBridgeError(503, "Database Bridge is not configured");
   return value;
 }

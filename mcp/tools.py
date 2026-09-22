@@ -1,5 +1,6 @@
 """MCP tools that proxy authorized requests to Forkling services."""
 
+import logging
 import re
 from dataclasses import dataclass
 from uuid import UUID, uuid4
@@ -16,12 +17,16 @@ from config import settings
 from database import SessionLocal
 
 
+logger = logging.getLogger(__name__)
+
+
 async def _workspace_request(method: str, path: str, user_id: UUID, **kwargs) -> dict | None:
     headers = correlation_headers({
         "Authorization": f"Bearer {settings.workspace_api_token.get_secret_value()}",
         "X-User-ID": str(user_id),
         "X-Auth-Sub": current_auth_sub(),
     })
+    logger.info("Workspace request %s %s correlation_id=%s", method, path, ensure_correlation_id())
     try:
         async with httpx.AsyncClient(base_url=settings.workspace_url, timeout=60) as client:
             response = await client.request(method, path, headers=headers, **kwargs)
@@ -96,7 +101,8 @@ def _database_target(app_id: str, database: str | None) -> DatabaseTarget:
 
 
 async def _bridge_request(method: str, path: str, **kwargs) -> object:
-    headers = correlation_headers({"Authorization": f"Bearer {settings.sqlite_manager_api_token.get_secret_value()}"})
+    headers = correlation_headers({"Authorization": f"Bearer {settings.bridge_api_token.get_secret_value()}"})
+    logger.info("Bridge request %s %s correlation_id=%s", method, path, ensure_correlation_id())
     try:
         async with httpx.AsyncClient(base_url=settings.sqlite_manager_url, timeout=95) as client:
             response = await client.request(method, path, headers=headers, **kwargs)

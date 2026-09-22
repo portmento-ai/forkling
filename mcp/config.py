@@ -31,16 +31,11 @@ class MCPSettings(BaseSettings):
     webapp_url: str = Field(default="http://localhost:3000", validation_alias="MCP_WEBAPP_URL")
     workspace_api_token: SecretStr = Field(validation_alias="WORKSPACE_API_TOKEN", min_length=24)
     sqlite_manager_url: str = Field(validation_alias="MCP_SQLITE_MANAGER_URL")
-    sqlite_manager_api_token: SecretStr = Field(validation_alias="SQLITE_MANAGER_API_TOKEN", min_length=1)
+    bridge_api_token: SecretStr = Field(validation_alias="BRIDGE_API_TOKEN", min_length=1)
     oauth_issuer_url: str = Field(validation_alias="MCP_OAUTH_ISSUER_URL", min_length=1)
     oauth_jwks_url: str = Field(validation_alias="MCP_OAUTH_JWKS_URL", min_length=1)
     oauth_resource_url: str = Field(validation_alias="MCP_OAUTH_RESOURCE_URL", min_length=1)
     oauth_audience: str | None = Field(default=None, validation_alias="MCP_OAUTH_AUDIENCE")
-    oauth_required_scopes: str = Field(validation_alias="MCP_OAUTH_REQUIRED_SCOPES", min_length=1)
-
-    @property
-    def required_oauth_scopes(self) -> list[str]:
-        return self.oauth_required_scopes.split()
     db_user: str = Field(validation_alias="db_user")
     db_password: SecretStr = Field(validation_alias="db_password")
     db_host: str = Field(validation_alias="db_host")

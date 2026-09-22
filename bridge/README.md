@@ -3,10 +3,10 @@
 Private data-plane service for Forkling apps. Personal apps store one SQLite
 file per `{app_id, user_id}` beneath `SQLITE_MANAGER_ROOT`; collaborative apps
 receive a dedicated Neon Postgres project. It accepts requests only from
-trusted Forkling services with `SQLITE_MANAGER_API_TOKEN`.
+trusted Forkling services with `BRIDGE_API_TOKEN`.
 
 ```bash
-SQLITE_MANAGER_API_TOKEN=local-dev-token \
+BRIDGE_API_TOKEN=local-dev-token \
 SQLITE_MANAGER_ROOT=.sqlite-data \
 workspace/.venv/bin/python -m uvicorn bridge.main:app --port 8010
 ```
@@ -15,7 +15,7 @@ The trusted Next.js service needs:
 
 ```env
 SQLITE_MANAGER_URL=http://127.0.0.1:8010
-SQLITE_MANAGER_API_TOKEN=local-dev-token
+BRIDGE_API_TOKEN=local-dev-token
 ```
 
 Generated iframes do not receive either value. They send compiled Kysely SQL
@@ -29,7 +29,7 @@ it with the same token plus:
 
 ```env
 MCP_SQLITE_MANAGER_URL=http://127.0.0.1:8010
-SQLITE_MANAGER_API_TOKEN=local-dev-token
+BRIDGE_API_TOKEN=local-dev-token
 ```
 
 Read queries accept `SELECT` and `EXPLAIN` only. Writes use one transaction by

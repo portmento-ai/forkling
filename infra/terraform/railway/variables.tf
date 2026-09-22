@@ -130,8 +130,3 @@ variable "oauth_audience" {
   default     = null
   nullable    = true
 }
-
-variable "oauth_required_scopes" {
-  description = "Space-separated OAuth scopes required for MCP calls."
-  type        = string
-}

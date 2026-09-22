@@ -1,6 +1,6 @@
 import os
 
-os.environ["SQLITE_MANAGER_API_TOKEN"] = "test-token"
+os.environ["BRIDGE_API_TOKEN"] = "test-token"
 
 from fastapi.testclient import TestClient
 from bridge.main import app

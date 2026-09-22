@@ -11,7 +11,7 @@ if [[ -f "$BRIDGE_DIR/.env" ]]; then
   set +a
 fi
 
-: "${SQLITE_MANAGER_API_TOKEN:?Set SQLITE_MANAGER_API_TOKEN in bridge/.env or your shell.}"
+: "${BRIDGE_API_TOKEN:?Set BRIDGE_API_TOKEN in bridge/.env or your shell.}"
 export SQLITE_MANAGER_ROOT="${SQLITE_MANAGER_ROOT:-$BRIDGE_DIR/.sqlite-data}"
 
 PYTHON="${BRIDGE_PYTHON:-$REPO_DIR/workspace/.venv/bin/python}"

@@ -25,7 +25,7 @@ from .config import settings
 from packages.correlation import CorrelationIdFilter, CorrelationIdMiddleware, correlation_headers
 
 DATABASE_ROOT = settings.sqlite_manager_root.resolve()
-DATABASE_TOKEN = settings.sqlite_manager_api_token.get_secret_value() if settings.sqlite_manager_api_token else None
+DATABASE_TOKEN = settings.bridge_api_token.get_secret_value() if settings.bridge_api_token else None
 NEON_API_KEY = settings.neon_api_key.get_secret_value() if settings.neon_api_key else None
 NEON_REGION_ID = settings.neon_region_id
 NEON_ORG_ID = settings.neon_org_id

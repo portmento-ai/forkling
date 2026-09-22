@@ -8,11 +8,10 @@ Configure `mcp/.env`:
 MCP_WORKSPACE_URL=http://127.0.0.1:8000
 WORKSPACE_API_TOKEN=your-workspace-service-token
 MCP_SQLITE_MANAGER_URL=http://127.0.0.1:8010
-SQLITE_MANAGER_API_TOKEN=your-sqlite-manager-token
+BRIDGE_API_TOKEN=your-bridge-service-token
 MCP_OAUTH_ISSUER_URL=https://issuer.example.com
 MCP_OAUTH_JWKS_URL=https://issuer.example.com/.well-known/jwks.json
 MCP_OAUTH_RESOURCE_URL=https://mcp.example.com/mcp
-MCP_OAUTH_REQUIRED_SCOPES=workspace:access
 ```
 
 Install and run from the repository root:
@@ -45,4 +44,4 @@ https://mcp.example.com/.well-known/oauth-protected-resource/mcp
 
 OAuth clients use it to discover the configured authorization server automatically. The client must still have registered credentials, unless the authorization server supports dynamic registration or a Client ID Metadata Document. Legacy MCP clients are served statelessly, so they do not retain an `Mcp-Session-Id` across requests. Modern 2026 clients are sessionless by protocol.
 
-Configure your identity provider to issue RS256 JWT access tokens, define and grant the `workspace:access` scope to the OAuth client, and register Codex's redirect URI with that client. Set `MCP_OAUTH_AUDIENCE` only when the provider issues an `aud` claim you want to verify.
+Configure your identity provider to issue RS256 JWT access tokens. Set `MCP_OAUTH_AUDIENCE` only when the provider issues an `aud` claim you want to verify.

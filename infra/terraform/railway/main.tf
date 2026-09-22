@@ -77,15 +77,14 @@ locals {
   })
 
   mcp_variables = merge(local.database_variables, {
-    RAILWAY_DOCKERFILE_PATH   = "mcp/Dockerfile"
-    MCP_HOST                  = "0.0.0.0"
-    MCP_PORT                  = "8001"
-    MCP_WORKSPACE_URL         = "http://workspace.railway.internal:8004"
-    WORKSPACE_API_TOKEN       = var.workspace_api_token
-    MCP_OAUTH_ISSUER_URL      = var.oauth_issuer_url
-    MCP_OAUTH_JWKS_URL        = var.oauth_jwks_url
-    MCP_OAUTH_RESOURCE_URL    = "https://${railway_service_domain.mcp.domain}/mcp"
-    MCP_OAUTH_REQUIRED_SCOPES = var.oauth_required_scopes
+    RAILWAY_DOCKERFILE_PATH = "mcp/Dockerfile"
+    MCP_HOST                = "0.0.0.0"
+    MCP_PORT                = "8001"
+    MCP_WORKSPACE_URL       = "http://workspace.railway.internal:8004"
+    WORKSPACE_API_TOKEN     = var.workspace_api_token
+    MCP_OAUTH_ISSUER_URL    = var.oauth_issuer_url
+    MCP_OAUTH_JWKS_URL      = var.oauth_jwks_url
+    MCP_OAUTH_RESOURCE_URL  = "https://${railway_service_domain.mcp.domain}/mcp"
     }, var.oauth_audience == null ? {} : {
     MCP_OAUTH_AUDIENCE = var.oauth_audience
   })

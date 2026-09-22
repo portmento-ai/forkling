@@ -109,7 +109,6 @@ services:
       MCP_OAUTH_ISSUER_URL: https://dashing-midge-163.clerk.accounts.dev
       MCP_OAUTH_JWKS_URL: https://dashing-midge-163.clerk.accounts.dev/.well-known/jwks.json
       MCP_OAUTH_RESOURCE_URL: http://localhost:8001/mcp
-      MCP_OAUTH_REQUIRED_SCOPES: workspace:access
       db_host: postgres
       db_user: app
       db_password: app

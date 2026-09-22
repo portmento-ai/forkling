@@ -44,7 +44,6 @@ Secrets Manager secrets by their fixed names: `stage-web-vibe-workspace` and
   "MCP_OAUTH_JWKS_URL": "...",
   "MCP_OAUTH_RESOURCE_URL": "https://your-domain/mcp",
   "MCP_WEBAPP_URL": "https://your-domain",
-  "MCP_OAUTH_REQUIRED_SCOPES": "workspace:access"
 }
 ```
 
@@ -82,7 +81,7 @@ planning. It needs these keys:
 
 ```json
 {
-  "SQLITE_MANAGER_API_TOKEN": "a-long-random-shared-token",
+  "BRIDGE_API_TOKEN": "a-long-random-shared-token",
   "NEON_API_KEY": "neon-api-key",
   "NEON_REGION_ID": "aws-us-east-2",
   "NEON_ORG_ID": "org-optional"
@@ -93,7 +92,7 @@ Set the same values in the trusted Next.js service, which calls the manager:
 
 ```env
 SQLITE_MANAGER_URL=https://your-alb-dns-name
-SQLITE_MANAGER_API_TOKEN=a-long-random-shared-token
+BRIDGE_API_TOKEN=a-long-random-shared-token
 ```
 
 The `bridge` ECS task runs on the dedicated ECS-optimised EC2 instance. It owns

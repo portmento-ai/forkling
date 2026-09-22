@@ -1,13 +1,11 @@
 import {
   Activity,
-  Boxes,
   Code,
   Database,
   History,
   LayoutGrid,
   Link2,
   Plug,
-  Snowflake,
   SquareArrowOutUpRight,
   Table,
   TerminalSquare,
@@ -17,9 +15,10 @@ import {
 } from "lucide-react"
 
 /**
- * Content for the dock panels. The Account panel's Profile tab is wired to a
- * real component (see `content`); everything below it is still mock data with
- * no field bound to a backend.
+ * Content for the dock panels. The Account panel's Profile and Apps tabs and the
+ * Integrations panel are wired to real components (see `content`); the Data,
+ * History, and Share panels are still mock data with no field bound to a
+ * backend.
  */
 
 export type PanelField = {
@@ -71,7 +70,7 @@ export type PanelTab = {
    * Opts the tab out of the `groups` renderer and into a real, wired component.
    * Kept as a key rather than a component reference so this stays a data module.
    */
-  content?: "profile" | "apps"
+  content?: "profile" | "apps" | "integrations"
 }
 
 export type PanelSection = {
@@ -224,7 +223,7 @@ export const DOCK_PANELS: readonly DockPanel[] = [
   {
     id: "integrations",
     label: "Integrations",
-    icon: Snowflake,
+    icon: Plug,
     title: "Integrations",
     sections: [
       {
@@ -232,37 +231,11 @@ export const DOCK_PANELS: readonly DockPanel[] = [
         label: "Integrations",
         tabs: [
           {
-            id: "connected",
-            label: "Connected",
+            id: "used",
+            label: "This app",
             icon: Plug,
-            groups: [
-              {
-                kind: "rows",
-                title: "Connected services",
-                rows: [
-                  { id: "i1", title: "Snowflake", meta: "Synced 4m ago", badge: "Active" },
-                  { id: "i2", title: "Linear", meta: "Synced 1h ago", badge: "Active" },
-                  { id: "i3", title: "Slack", meta: "Token expired", badge: "Error" },
-                ],
-              },
-            ],
-          },
-          {
-            id: "available",
-            label: "Available",
-            icon: Boxes,
-            groups: [
-              {
-                kind: "rows",
-                title: "Available",
-                description: "Connect a service to sync it into this workspace.",
-                rows: [
-                  { id: "a1", title: "GitHub", meta: "Repositories and pull requests" },
-                  { id: "a2", title: "Notion", meta: "Pages and databases" },
-                  { id: "a3", title: "Stripe", meta: "Customers and invoices" },
-                ],
-              },
-            ],
+            groups: [],
+            content: "integrations",
           },
         ],
       },

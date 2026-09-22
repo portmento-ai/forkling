@@ -7,7 +7,7 @@
 | `user` | Email, name, stable UUID, and optional OIDC `auth_sub` |
 | `app` | Name, owner FK, nullable current-version FK |
 | `app_user_instance` | Unique app/user membership; created automatically for the owner |
-| `capability_grant` | Internet access or access to a specific integration connection |
+| `capability_grant` | One row per app instance and provider: what the app requested, its `status` (`requested`/`granted`/`revoked`), and the approved connection |
 | `integration_connection` | User-owned provider connection; stores an external ID, never credentials |
 | `app_version` | Successful version linked to its app and build, with revision and creation date |
 | `builds` | Build attempts, including failures, logs, source digest, and status |

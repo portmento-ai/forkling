@@ -11,7 +11,9 @@ import {
   type PanelGroup,
   type PanelTab,
 } from "@/components/sandbox/dock-panels"
+import { RAIL, RAIL_ITEM, RAIL_LABEL } from "@/components/nav-rail"
 import { AppsSettings } from "@/components/sandbox/apps-settings"
+import { IntegrationsSettings } from "@/components/sandbox/integrations-settings"
 import { ProfileSettings } from "@/components/sandbox/profile-settings"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
@@ -86,9 +88,12 @@ export function DockPanel({
         onValueChange={(value) => setTab(value as string)}
         className="min-h-0 flex-1 gap-0"
       >
+        {/* `h-full` must stay variant-prefixed here: `tabsListVariants` sets
+            `group-data-vertical/tabs:h-fit`, which outranks an unprefixed
+            `h-full` on specificity and would shrink the rail to its items. */}
         <TabsList
           variant="line"
-          className="w-56 shrink-0 items-stretch justify-start gap-0 overflow-y-auto border-r border-border bg-transparent p-3 group-data-vertical/tabs:h-full"
+          className={cn(RAIL, "group-data-vertical/tabs:h-full")}
         >
           {panel.sections.map((section, index) => (
             <React.Fragment key={section.id}>
@@ -96,10 +101,7 @@ export function DockPanel({
                   list's roving focus order. */}
               <div
                 aria-hidden
-                className={cn(
-                  "px-2 pb-1 text-[10px] font-medium tracking-wider text-muted-foreground uppercase",
-                  index === 0 ? "pt-1" : "pt-4"
-                )}
+                className={cn(RAIL_LABEL, index === 0 ? "pt-1" : "pt-4")}
               >
                 {section.label}
               </div>
@@ -107,7 +109,7 @@ export function DockPanel({
                 <TabsTrigger
                   key={item.id}
                   value={item.id}
-                  className="h-8 w-full flex-none justify-start gap-2 rounded-md px-2 text-xs"
+                  className={RAIL_ITEM}
                 >
                   <item.icon />
                   {item.label}
@@ -144,6 +146,8 @@ function TabContent({ content }: { content: NonNullable<PanelTab["content"]> }) 
       return <ProfileSettings />
     case "apps":
       return <AppsSettings />
+    case "integrations":
+      return <IntegrationsSettings />
   }
 }
 

@@ -9,7 +9,10 @@ import {
   type DockPanel,
   type PanelField,
   type PanelGroup,
+  type PanelTab,
 } from "@/components/sandbox/dock-panels"
+import { AppsSettings } from "@/components/sandbox/apps-settings"
+import { ProfileSettings } from "@/components/sandbox/profile-settings"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -21,8 +24,14 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { PopoverClose } from "@/components/ui/popover"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
@@ -31,17 +40,27 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
 /**
  * One dock panel: a vertical `Tabs` rail on the left for the sub-menu, the
- * selected tab's content on the right. All values are placeholders and the
- * inputs are uncontrolled — nothing is wired to a backend.
+ * selected tab's content on the right. A tab with `content` set renders a real,
+ * wired component; the rest are still placeholders with uncontrolled inputs.
  */
-export function DockPanel({ panel }: { panel: DockPanel }) {
-  const [tab, setTab] = React.useState(() => firstTabId(panel))
+export function DockPanel({
+  panel,
+  initialTab,
+}: {
+  panel: DockPanel
+  /** Opens on this tab instead of the panel's first one. */
+  initialTab?: string
+}) {
+  const [tab, setTab] = React.useState(() => initialTab ?? firstTabId(panel))
 
-  // A different trigger opened the panel: reset to its first tab.
-  const [syncedPanel, setSyncedPanel] = React.useState(panel.id)
-  if (panel.id !== syncedPanel) {
-    setSyncedPanel(panel.id)
-    setTab(firstTabId(panel))
+  // A different trigger opened the panel: reset to the tab it asked for. Keyed
+  // on the target rather than the panel id, so the same panel reopened at a
+  // different tab still resets.
+  const target = `${panel.id}:${initialTab ?? ""}`
+  const [syncedTarget, setSyncedTarget] = React.useState(target)
+  if (target !== syncedTarget) {
+    setSyncedTarget(target)
+    setTab(initialTab ?? firstTabId(panel))
   }
 
   return (
@@ -102,9 +121,13 @@ export function DockPanel({ panel }: { panel: DockPanel }) {
           <TabsContent key={item.id} value={item.id} className="h-full min-h-0">
             <ScrollArea className="h-full">
               <div className="flex flex-col gap-4 p-5">
-                {item.groups.map((group, index) => (
-                  <PanelGroupCard key={index} group={group} />
-                ))}
+                {item.content ? (
+                  <TabContent content={item.content} />
+                ) : (
+                  item.groups.map((group, index) => (
+                    <PanelGroupCard key={index} group={group} />
+                  ))
+                )}
               </div>
             </ScrollArea>
           </TabsContent>
@@ -112,6 +135,16 @@ export function DockPanel({ panel }: { panel: DockPanel }) {
       </Tabs>
     </div>
   )
+}
+
+/** A tab that opted out of the placeholder `groups` renderer. */
+function TabContent({ content }: { content: NonNullable<PanelTab["content"]> }) {
+  switch (content) {
+    case "profile":
+      return <ProfileSettings />
+    case "apps":
+      return <AppsSettings />
+  }
 }
 
 function PanelGroupCard({ group }: { group: PanelGroup }) {
@@ -186,10 +219,12 @@ function PanelGroupCard({ group }: { group: PanelGroup }) {
           <CardDescription>{group.description}</CardDescription>
         ) : null}
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        {group.fields.map((field) => (
-          <PanelFieldRow key={field.id} field={field} />
-        ))}
+      <CardContent>
+        <FieldGroup>
+          {group.fields.map((field) => (
+            <PanelFieldRow key={field.id} field={field} />
+          ))}
+        </FieldGroup>
       </CardContent>
       {group.action ? (
         <CardFooter>
@@ -203,22 +238,22 @@ function PanelGroupCard({ group }: { group: PanelGroup }) {
 function PanelFieldRow({ field }: { field: PanelField }) {
   if (field.kind === "switch") {
     return (
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <Label htmlFor={field.id}>{field.label}</Label>
+      <Field orientation="horizontal">
+        <FieldContent>
+          <FieldLabel htmlFor={field.id}>{field.label}</FieldLabel>
           {field.description ? (
-            <p className="text-xs text-muted-foreground">{field.description}</p>
+            <FieldDescription>{field.description}</FieldDescription>
           ) : null}
-        </div>
+        </FieldContent>
         <Switch id={field.id} defaultChecked={field.checked} />
-      </div>
+      </Field>
     )
   }
 
   if (field.kind === "readonly") {
     return (
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={field.id}>{field.label}</Label>
+      <Field>
+        <FieldLabel htmlFor={field.id}>{field.label}</FieldLabel>
         <Input
           id={field.id}
           readOnly
@@ -226,15 +261,15 @@ function PanelFieldRow({ field }: { field: PanelField }) {
           className="font-mono text-muted-foreground"
         />
         {field.description ? (
-          <p className="text-xs text-muted-foreground">{field.description}</p>
+          <FieldDescription>{field.description}</FieldDescription>
         ) : null}
-      </div>
+      </Field>
     )
   }
 
   return (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor={field.id}>{field.label}</Label>
+    <Field>
+      <FieldLabel htmlFor={field.id}>{field.label}</FieldLabel>
       <Input
         id={field.id}
         type={field.kind}
@@ -242,8 +277,8 @@ function PanelFieldRow({ field }: { field: PanelField }) {
         placeholder={field.placeholder}
       />
       {field.description ? (
-        <p className="text-xs text-muted-foreground">{field.description}</p>
+        <FieldDescription>{field.description}</FieldDescription>
       ) : null}
-    </div>
+    </Field>
   )
 }

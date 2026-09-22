@@ -63,7 +63,6 @@ jobs:
 
           build_and_push workspace workspace/Dockerfile
           build_and_push mcp mcp/Dockerfile
-          build_and_push nginx nginx/Dockerfile
           build_and_push bridge bridge/Dockerfile
 
   deploy:
@@ -101,5 +100,4 @@ jobs:
 
           deploy workspace
           deploy mcp
-          deploy nginx
           deploy bridge

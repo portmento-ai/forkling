@@ -130,26 +130,6 @@ services:
       timeout: 5s
       retries: 10
 
-  nginx:
-    profiles: [published]
-    build:
-      context: .
-      dockerfile: nginx/Dockerfile
-    user: "0:0"
-    environment:
-      <<: *aws-profile
-      PUBLISHED_BUILDS_BUCKET: ${PUBLISHED_BUILDS_BUCKET:-local-builds}
-      PUBLISHED_BUILDS_PREFIX: apps
-    volumes:
-      - *aws-mount
-    ports:
-      - "8080:8080"
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
 volumes:
   postgres-data:
   workspace-data:

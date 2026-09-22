@@ -59,11 +59,16 @@ export function IntegrationsSettings() {
   const [pending, setPending] = React.useState<Record<string, Pending>>({})
   const [confirming, setConfirming] = React.useState<string>()
   // Tears down an in-flight OAuth popup watch if the panel closes mid-flow.
+  // Each call reads `.signal` off this once, up front: the ref is replaced every
+  // time the effect re-runs, so a handler that consulted it after the fact would
+  // be asking about a newer request than its own — and would report its own
+  // cancellation as a failure.
   const lifetime = React.useRef<AbortController>(null)
 
   const load = React.useCallback(() => {
     if (!appId) return Promise.resolve()
-    return fetch(`/bridge/apps/${appId}/integrations`, { signal: lifetime.current?.signal })
+    const signal = lifetime.current?.signal
+    return fetch(`/bridge/apps/${appId}/integrations`, { signal })
       .then(async (response) => {
         const body = (await response.json().catch(() => undefined)) as
           | { integrations?: AppIntegration[]; stale?: boolean; error?: string }
@@ -75,7 +80,7 @@ export function IntegrationsSettings() {
         setState({ status: "ready", integrations: body.integrations, stale: Boolean(body.stale) })
       })
       .catch((error) => {
-        if (lifetime.current?.signal.aborted) return
+        if (signal?.aborted) return
         console.warn("Integration list failed", error)
         setState({ status: "error", message: "Integrations could not be loaded." })
       })
@@ -99,6 +104,7 @@ export function IntegrationsSettings() {
   /** Connect a new account, then reload so the server decides the new status. */
   const connect = async (provider: string) => {
     if (!appId) return
+    const signal = lifetime.current?.signal
     mark(provider, "connecting")
     try {
       const response = await fetch(`/bridge/apps/${appId}/integrations/${encodeURIComponent(provider)}/connect`, {
@@ -111,7 +117,7 @@ export function IntegrationsSettings() {
         setState({ status: "error", message: body?.error ?? "The connection flow could not be started." })
         return
       }
-      const outcome = await openIntegrationConnect(body.connect_url, { signal: lifetime.current?.signal })
+      const outcome = await openIntegrationConnect(body.connect_url, { signal })
       if (outcome === "blocked") {
         setState({ status: "error", message: "Allow popups to connect this integration." })
         return
@@ -120,7 +126,7 @@ export function IntegrationsSettings() {
       // the popup was closed.
       await load()
     } catch (error) {
-      if (lifetime.current?.signal.aborted) return
+      if (signal?.aborted) return
       console.warn("Integration connect failed", error)
       setState({ status: "error", message: "The connection flow could not be started." })
     } finally {
@@ -131,6 +137,7 @@ export function IntegrationsSettings() {
   /** Approve this app for one account; the same call moves an existing approval. */
   const approve = async (provider: string, connectionId: string) => {
     if (!appId) return
+    const signal = lifetime.current?.signal
     mark(provider, "approving")
     try {
       const response = await fetch(`/bridge/apps/${appId}/integrations/${encodeURIComponent(provider)}/grants`, {
@@ -145,7 +152,7 @@ export function IntegrationsSettings() {
       }
       await load()
     } catch (error) {
-      if (lifetime.current?.signal.aborted) return
+      if (signal?.aborted) return
       console.warn("Integration approval failed", error)
       setState({ status: "error", message: "The approval could not be saved." })
     } finally {
@@ -155,6 +162,7 @@ export function IntegrationsSettings() {
 
   const revoke = async (provider: string) => {
     if (!appId) return
+    const signal = lifetime.current?.signal
     mark(provider, "revoking")
     setConfirming(undefined)
     try {
@@ -168,7 +176,7 @@ export function IntegrationsSettings() {
       }
       await load()
     } catch (error) {
-      if (lifetime.current?.signal.aborted) return
+      if (signal?.aborted) return
       console.warn("Integration revoke failed", error)
       setState({ status: "error", message: "The approval could not be revoked." })
     } finally {

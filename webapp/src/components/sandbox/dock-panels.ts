@@ -7,8 +7,6 @@ import {
   Link2,
   Plug,
   SquareArrowOutUpRight,
-  Table,
-  TerminalSquare,
   User,
   UserRound,
   type LucideIcon,
@@ -16,9 +14,9 @@ import {
 
 /**
  * Content for the dock panels. The Account panel's Profile and Apps tabs and the
- * Integrations panel are wired to real components (see `content`); the Data,
- * History, and Share panels are still mock data with no field bound to a
- * backend.
+ * Data and Integrations panels are wired to real components (see `content` and
+ * `dynamic`); the History and Share panels are still mock data with no field
+ * bound to a backend.
  */
 
 export type PanelField = {
@@ -70,13 +68,19 @@ export type PanelTab = {
    * Opts the tab out of the `groups` renderer and into a real, wired component.
    * Kept as a key rather than a component reference so this stays a data module.
    */
-  content?: "profile" | "apps" | "integrations"
+  content?: "profile" | "apps" | "integrations" | "database-overview"
 }
 
 export type PanelSection = {
   id: string
   label: string
   tabs: PanelTab[]
+  /**
+   * Fills the section from the app's live database schema instead of `tabs`,
+   * which stays empty. `dock-panel` fetches the schema and renders one rail item
+   * per table; this module has no way to know what they are.
+   */
+  dynamic?: "tables"
 }
 
 export type DockPanel = {
@@ -126,97 +130,28 @@ export const DOCK_PANELS: readonly DockPanel[] = [
     id: "data",
     label: "Data",
     icon: Database,
-    title: "Database: Local",
+    title: "Database",
     sections: [
       {
         id: "database",
         label: "Database",
         tabs: [
           {
-            id: "connection",
-            label: "Connection",
+            id: "overview",
+            label: "Overview",
             icon: Database,
-            groups: [
-              {
-                kind: "fields",
-                title: "Connection",
-                description: "Where this workspace reads and writes.",
-                fields: [
-                  {
-                    id: "db-host",
-                    label: "Host",
-                    kind: "readonly",
-                    value: "127.0.0.1:5432",
-                  },
-                  {
-                    id: "db-name",
-                    label: "Database",
-                    kind: "readonly",
-                    value: "personalassistant",
-                  },
-                  {
-                    id: "db-ssl",
-                    label: "Require SSL",
-                    kind: "switch",
-                    checked: true,
-                  },
-                ],
-                action: "Test connection",
-              },
-            ],
-          },
-          {
-            id: "tables",
-            label: "Tables",
-            icon: Table,
-            groups: [
-              {
-                kind: "rows",
-                title: "Tables",
-                description: "16 tables in the public schema.",
-                rows: [
-                  { id: "t1", title: "agent_file", meta: "301 rows" },
-                  { id: "t2", title: "chat_session", meta: "87 rows" },
-                  { id: "t3", title: "heartbeat_run", meta: "794 rows" },
-                  { id: "t4", title: "messages", meta: "991 rows" },
-                  { id: "t5", title: "skill", meta: "326 rows" },
-                  { id: "t6", title: "users", meta: "65 rows" },
-                ],
-              },
-            ],
-          },
-          {
-            id: "queries",
-            label: "Queries",
-            icon: TerminalSquare,
-            groups: [
-              {
-                kind: "rows",
-                title: "Recent queries",
-                rows: [
-                  {
-                    id: "q1",
-                    title: "select * from messages order by id desc",
-                    meta: "12ms",
-                    badge: "OK",
-                  },
-                  {
-                    id: "q2",
-                    title: "select count(*) from agent_file",
-                    meta: "4ms",
-                    badge: "OK",
-                  },
-                  {
-                    id: "q3",
-                    title: "update users set plan = 'team'",
-                    meta: "Failed — permission denied",
-                    badge: "Error",
-                  },
-                ],
-              },
-            ],
+            content: "database-overview",
+            groups: [],
           },
         ],
+      },
+      // No tabs of its own: the rail items are this app's tables, which only the
+      // server knows. See `dynamic` above.
+      {
+        id: "tables",
+        label: "Tables",
+        tabs: [],
+        dynamic: "tables",
       },
     ],
   },

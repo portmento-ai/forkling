@@ -2,12 +2,16 @@ import "server-only";
 
 import { Pool } from "pg";
 
-export type AppDatabaseDialect = "sqlite" | "postgres";
+import type { AppDatabaseDialect } from "@/lib/database-schema";
+
+export type { AppDatabaseDialect };
 
 export type AppDatabaseContext = {
   dialect: AppDatabaseDialect;
   name: string;
   forklingUserId: string;
+  /** Whether this user owns the app, as opposed to holding an instance of it. */
+  owned: boolean;
   liveUrl?: string;
   neonConnectionUri?: string;
 };
@@ -23,8 +27,9 @@ function database(): Pool {
 
 /** Resolve app name, database mode and private storage identity for an authenticated app user. */
 export async function appDatabaseContext(appId: string, authSub: string): Promise<AppDatabaseContext | undefined> {
-  const result = await database().query<{ database_mode: string; name: string; user_uuid: string; neon_connection_uri: string | null; live_url: string | null }>(`
-    select a.database_mode, a.name, a.neon_connection_uri, a.live_url, u.uuid as user_uuid
+  const result = await database().query<{ database_mode: string; name: string; user_uuid: string; owned: boolean; neon_connection_uri: string | null; live_url: string | null }>(`
+    select a.database_mode, a.name, a.neon_connection_uri, a.live_url, u.uuid as user_uuid,
+           a.owner = u.id as owned
     from app a
     join app_user_instance instance on instance.app_id = a.id
     join "user" u on u.id = instance.user_id
@@ -37,6 +42,7 @@ export async function appDatabaseContext(appId: string, authSub: string): Promis
     dialect: row.database_mode === "collaborative" ? "postgres" : "sqlite",
     name: row.name,
     forklingUserId: row.user_uuid,
+    owned: row.owned,
     ...(row.live_url ? { liveUrl: row.live_url } : {}),
     ...(row.neon_connection_uri ? { neonConnectionUri: row.neon_connection_uri } : {}),
   };

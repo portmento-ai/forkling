@@ -36,7 +36,7 @@ type Overlay =
   | null;
 type PendingExecution = { params: ExecuteParams; resolve: (response: BridgeResponse) => void };
 
-type Props = { appId: string; appName: string; appUrl: string; databaseDialect: "sqlite" | "postgres" };
+type Props = { appId: string; appName: string; appUrl: string; databaseDialect: "sqlite" | "postgres"; canShare: boolean };
 
 function failure(id: string, code: string, message: string): BridgeResponse {
   return { type: "forkling:bridge:response", id, ok: false, error: { code, message } };
@@ -78,7 +78,7 @@ function isConnection(value: unknown): value is Connection {
   return typeof connection.connection_id === "string" && typeof connection.name === "string" && typeof connection.provider === "string";
 }
 
-export default function AppSandbox({ appId, appName, appUrl, databaseDialect }: Props) {
+export default function AppSandbox({ appId, appName, appUrl, databaseDialect, canShare }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const pending = useRef(new Map<string, PendingExecution>());
   const popupWatchers = useRef(new Map<string, () => void>());
@@ -448,7 +448,7 @@ export default function AppSandbox({ appId, appName, appUrl, databaseDialect }: 
   return (
     <div className="sandbox-preview">
       <SandboxShell src={appUrl} permissions={STRICT_SANDBOX_PERMISSIONS} frameRef={frame}>
-        <OverlayDock label={status === "App loaded" ? appName : status} />
+        <OverlayDock appId={appId} canShare={canShare} label={status === "App loaded" ? appName : status} />
       {overlay && <div className="integration-overlay" role="dialog" aria-modal="true" aria-label="Integration permission">
         <section className="integration-dialog">
           {overlay.kind === "connection" ? <>

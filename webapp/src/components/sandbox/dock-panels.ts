@@ -68,7 +68,7 @@ export type PanelTab = {
    * Opts the tab out of the `groups` renderer and into a real, wired component.
    * Kept as a key rather than a component reference so this stays a data module.
    */
-  content?: "profile" | "apps" | "integrations" | "database-overview"
+  content?: "profile" | "apps" | "integrations" | "database-overview" | "share"
 }
 
 export type PanelSection = {
@@ -237,6 +237,7 @@ export const DOCK_PANELS: readonly DockPanel[] = [
             id: "link",
             label: "Link",
             icon: Link2,
+            content: "share",
             groups: [
               {
                 kind: "fields",

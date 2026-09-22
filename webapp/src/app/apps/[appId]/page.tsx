@@ -17,5 +17,5 @@ export default async function AppPage({ params }: Props) {
   if (!UUID.test(appId)) notFound();
   const app = await appDatabaseContext(appId, userId);
   if (!app || !app.liveUrl) notFound();
-  return <PrototypeAppSandbox appId={appId} appName={app.name} databaseDialect={app.dialect} appUrl={app.liveUrl} />;
+  return <PrototypeAppSandbox appId={appId} appName={app.name} databaseDialect={app.dialect} appUrl={app.liveUrl} canShare={app.owned} />;
 }

@@ -19,6 +19,7 @@ import {
 } from "@/components/sandbox/database-settings"
 import { IntegrationsSettings } from "@/components/sandbox/integrations-settings"
 import { ProfileSettings } from "@/components/sandbox/profile-settings"
+import { ShareSettings } from "@/components/sandbox/share-settings"
 import { useAppSchema, type AppSchemaState } from "@/lib/use-app-schema"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
@@ -65,10 +66,14 @@ function tableTabId(name: string) {
 export function DockPanel({
   panel,
   initialTab,
+  appId,
+  appName,
 }: {
   panel: DockPanel
   /** Opens on this tab instead of the panel's first one. */
   initialTab?: string
+  appId?: string
+  appName?: string
 }) {
   const [tab, setTab] = React.useState(() => initialTab ?? firstTabId(panel))
   const schema = useAppSchema(
@@ -155,7 +160,7 @@ export function DockPanel({
             <ScrollArea className="h-full">
               <div className="flex flex-col gap-4 p-5">
                 {item.content ? (
-                  <TabContent content={item.content} schema={schema} />
+                  <TabContent content={item.content} schema={schema} appId={appId} appName={appName} />
                 ) : (
                   item.groups.map((group, index) => (
                     <PanelGroupCard key={index} group={group} />
@@ -248,9 +253,13 @@ function RailNote({ children }: { children: React.ReactNode }) {
 function TabContent({
   content,
   schema,
+  appId,
+  appName,
 }: {
   content: NonNullable<PanelTab["content"]>
   schema: AppSchemaState
+  appId?: string
+  appName?: string
 }) {
   switch (content) {
     case "profile":
@@ -261,6 +270,8 @@ function TabContent({
       return <IntegrationsSettings />
     case "database-overview":
       return <DatabaseOverview state={schema} />
+    case "share":
+      return appId && appName ? <ShareSettings appId={appId} appName={appName} /> : null
   }
 }
 

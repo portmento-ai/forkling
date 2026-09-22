@@ -104,10 +104,14 @@ const ACCOUNT_PANEL = "account"
 
 export function OverlayDock({
   label = "My App",
+  appId,
+  canShare = false,
   animation = DEFAULT_DOCK_ANIMATION,
   forceExpanded = false,
 }: {
   label?: string;
+  appId?: string;
+  canShare?: boolean;
   animation?: DockAnimation;
   /** Pins the dock open, for inspecting a state without holding the pointer. */
   forceExpanded?: boolean;
@@ -124,7 +128,7 @@ export function OverlayDock({
 
   // The tools sit in the middle of the row; account is pulled out to the right,
   // next to the mark.
-  const tools = DOCK_PANELS.filter((panel) => panel.id !== ACCOUNT_PANEL)
+  const tools = DOCK_PANELS.filter((panel) => panel.id !== ACCOUNT_PANEL && (canShare || panel.id !== "share"))
   const account = DOCK_PANEL_MAP.get(ACCOUNT_PANEL)
 
   const [hovered, setHovered] = React.useState(false);
@@ -281,7 +285,7 @@ export function OverlayDock({
               className={`flex h-[min(34rem,calc(100vh-9rem))] w-[min(52rem,calc(100vw-2rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 ${SURFACE}`}
             >
               {panel ? (
-                <DockPanel panel={panel} initialTab={payload?.tabId} />
+                <DockPanel panel={panel} initialTab={payload?.tabId} appId={appId} appName={label} />
               ) : null}
             </PopoverContent>
           );

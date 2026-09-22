@@ -7,6 +7,7 @@
 | `user` | Email, name, stable UUID, and optional OIDC `auth_sub` |
 | `app` | Name, owner FK, nullable current-version FK |
 | `app_user_instance` | Unique app/user membership; created automatically for the owner |
+| `app_invitation` | One-time editor invitation; stores only a SHA-256 token hash and an optional recipient email |
 | `capability_grant` | One row per app instance and provider: what the app requested, its `status` (`requested`/`granted`/`revoked`), and the approved connection |
 | `integration_connection` | User-owned provider connection; stores an external ID, never credentials |
 | `app_version` | Successful version linked to its app and build, with revision and creation date |
@@ -101,5 +102,6 @@ creates an immutable Worker version; activation promotes that version. The
 worker serves the static artifact, sends `Access-Control-Allow-Origin: *`, and
 does not cache HTML so a new `index.html` cannot reference a stale bundle.
 
-Apply `database/migrations/migration_2.sql` through your normal schema process;
-the service does not run it automatically.
+Apply all files in `database/migrations/` through your normal schema process;
+the service does not run them automatically. `migration_10.sql` is required for
+app sharing.

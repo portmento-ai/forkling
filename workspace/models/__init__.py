@@ -5,3 +5,4 @@ from workspace.models.CapabilityGrant import CapabilityGrant
 from workspace.models.IntegrationConnection import IntegrationConnection
 from workspace.models.AppVersion import AppVersion
 from workspace.models.Build import Build
+from workspace.models.AppInvitation import AppInvitation

@@ -34,7 +34,7 @@ import { Skeleton } from "@/components/ui/skeleton"
  */
 export function ProfileSettings() {
   const { isLoaded, user } = useUser()
-  const { openUserProfile } = useClerk()
+  const { openUserProfile, signOut } = useClerk()
 
   if (!isLoaded) return <ProfileSkeleton />
 
@@ -86,9 +86,15 @@ export function ProfileSettings() {
             </Field>
           </FieldGroup>
         </CardContent>
-        <CardFooter>
+        <CardFooter className="gap-2">
           <Button variant="secondary" onClick={() => openUserProfile()}>
             Manage account
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => void signOut({ redirectUrl: "/" })}
+          >
+            Sign out
           </Button>
         </CardFooter>
       </Card>

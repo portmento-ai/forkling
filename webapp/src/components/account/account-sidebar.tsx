@@ -2,11 +2,12 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { BookOpen, LayoutGrid, Plug, User } from "lucide-react"
+import { BookOpen, LayoutGrid, Plug, Rocket, User } from "lucide-react"
 
 import { RAIL, RAIL_ITEM } from "@/components/nav-rail"
 
 const NAV = [
+  { href: "/start", label: "Start here", icon: Rocket },
   { href: "/", label: "Apps", icon: LayoutGrid },
   { href: "/integrations", label: "Integrations", icon: Plug },
   { href: "/settings", label: "Profile", icon: User },

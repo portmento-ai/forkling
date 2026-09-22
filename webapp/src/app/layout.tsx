@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ClerkProvider, Show, SignInButton } from "@clerk/nextjs";
 
+import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
 
@@ -30,7 +31,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 />
                 Forkling
               </Link>
-              <Show when="signed-out"><SignInButton><button>Sign in</button></SignInButton></Show>
+              <Show when="signed-out">
+                <SignInButton>
+                  <Button size="sm">Sign in</Button>
+                </SignInButton>
+              </Show>
             </header>
             {children}
           </TooltipProvider>

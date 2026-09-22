@@ -17,7 +17,6 @@ COPY workspace/requirements.runtime.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt \
     && useradd --create-home --uid 10001 workspace
 COPY workspace /app/workspace
-COPY shared_settings.py /app/shared_settings.py
 COPY packages/correlation /app/packages/correlation
 COPY --from=sdk /sdk/package.json /app/packages/sdk/package.json
 COPY --from=sdk /sdk/dist /app/packages/sdk/dist

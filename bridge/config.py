@@ -3,7 +3,7 @@ from pathlib import Path
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
-from shared_settings import customise_sources
+from packages.correlation.shared_settings import customise_sources
 
 
 class BridgeSettings(BaseSettings):

@@ -5,7 +5,7 @@ from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 from sqlalchemy import URL
 
-from shared_settings import customise_sources
+from packages.correlation.shared_settings import customise_sources
 
 
 class Settings(BaseSettings):

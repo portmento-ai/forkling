@@ -8,7 +8,6 @@ COPY mcp/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt \
     && useradd --create-home --uid 10002 mcp
 COPY mcp /app
-COPY shared_settings.py /app/shared_settings.py
 COPY packages/correlation /app/packages/correlation
 USER mcp
 

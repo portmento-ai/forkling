@@ -1,19 +1,16 @@
 # Stage ECS infrastructure
 
-This stack runs three Fargate services behind one public ALB:
+This stack runs Workspace and MCP Fargate services, plus Bridge on a dedicated ECS EC2 host, behind one public ALB:
 
 | Service | Responsibility | Exposure |
 | --- | --- | --- |
 | `workspace` | Source editing, Smol Cloud builds, publishing | Private Cloud Map DNS |
 | `mcp` | Public MCP gateway | `/mcp` and `/.well-known/*` |
-| `nginx` | Serves published UserApps | `/<app_id>/` |
 | `bridge` | Private SQLite query manager | ALB path, bearer-token protected |
 
 `source/` is stored on encrypted Amazon EFS, mounted only by the workspace task.
 Successful build files are stored in the private, versioned S3 bucket at
-`apps/<app_id>/builds/<revision>/`. Activating a build copies it to
-`apps/<app_id>/current/`; the Nginx task synchronizes only these current folders
-into its document root every five seconds.
+`apps/<app_id>/builds/<revision>/`.
 
 The stack intentionally creates ECS services with a desired count of zero. Push
 container images through the GitHub Actions workflow after `terraform apply`; it

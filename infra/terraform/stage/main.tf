@@ -208,7 +208,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "published_builds"
 }
 
 resource "aws_ecr_repository" "service" {
-  for_each             = toset(["workspace", "mcp", "nginx", "bridge"])
+  for_each             = toset(["workspace", "mcp", "bridge"])
   name                 = "${local.name}-${each.value}"
   image_tag_mutability = "IMMUTABLE"
   image_scanning_configuration {
@@ -220,7 +220,7 @@ resource "aws_ecr_repository" "service" {
 }
 
 resource "aws_cloudwatch_log_group" "service" {
-  for_each          = toset(["workspace", "mcp", "nginx", "bridge"])
+  for_each          = toset(["workspace", "mcp", "bridge"])
   name              = "/ecs/${local.name}-${each.value}"
   retention_in_days = 14
 }
@@ -266,15 +266,6 @@ resource "aws_iam_role_policy" "workspace_task" {
   role   = aws_iam_role.workspace_task.id
   policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], Resource = "${aws_s3_bucket.published_builds.arn}/apps/*" }, { Effect = "Allow", Action = ["s3:ListBucket"], Resource = aws_s3_bucket.published_builds.arn, Condition = { StringLike = { "s3:prefix" = ["apps/*"] } } }] })
 }
-resource "aws_iam_role" "nginx_task" {
-  name               = "${local.name}-nginx-task"
-  assume_role_policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Principal = { Service = "ecs-tasks.amazonaws.com" }, Action = "sts:AssumeRole" }] })
-}
-resource "aws_iam_role_policy" "nginx_task" {
-  name   = "read-current-builds"
-  role   = aws_iam_role.nginx_task.id
-  policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = ["s3:GetObject"], Resource = "${aws_s3_bucket.published_builds.arn}/apps/*/current/*" }, { Effect = "Allow", Action = ["s3:ListBucket"], Resource = aws_s3_bucket.published_builds.arn, Condition = { StringLike = { "s3:prefix" = ["apps/*"] } } }] })
-}
 resource "aws_iam_role" "mcp_task" {
   name               = "${local.name}-mcp-task"
   assume_role_policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Principal = { Service = "ecs-tasks.amazonaws.com" }, Action = "sts:AssumeRole" }] })
@@ -286,17 +277,6 @@ resource "aws_lb" "main" {
   load_balancer_type = "application"
   security_groups    = [aws_security_group.alb.id]
   subnets            = values(aws_subnet.public)[*].id
-}
-resource "aws_lb_target_group" "nginx" {
-  name        = "${local.name}-nginx"
-  port        = 8080
-  protocol    = "HTTP"
-  target_type = "ip"
-  vpc_id      = aws_vpc.main.id
-  health_check {
-    path    = "/health"
-    matcher = "200"
-  }
 }
 resource "aws_lb_target_group" "mcp" {
   name        = "${local.name}-mcp"
@@ -314,8 +294,12 @@ resource "aws_lb_listener" "http" {
   port              = 80
   protocol          = "HTTP"
   default_action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.nginx.arn
+    type = "fixed-response"
+    fixed_response {
+      content_type = "text/plain"
+      message_body = "Not found"
+      status_code  = "404"
+    }
   }
 }
 resource "aws_lb_listener" "https" {
@@ -325,8 +309,12 @@ resource "aws_lb_listener" "https" {
   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
   certificate_arn   = local.mcp_certificate_arn
   default_action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.nginx.arn
+    type = "fixed-response"
+    fixed_response {
+      content_type = "text/plain"
+      message_body = "Not found"
+      status_code  = "404"
+    }
   }
 }
 resource "aws_lb_listener_rule" "mcp" {
@@ -397,21 +385,6 @@ resource "aws_ecs_task_definition" "mcp" {
   container_definitions = jsonencode([{ name = "mcp", image = "${aws_ecr_repository.service["mcp"].repository_url}:bootstrap", essential = true, portMappings = [{ containerPort = 8001 }], environment = [{ name = "MCP_HOST", value = "0.0.0.0" }, { name = "MCP_PORT", value = "8001" }, { name = "MCP_WORKSPACE_URL", value = "http://workspace.${local.name}.local:8004" }, { name = "MCP_SQLITE_MANAGER_URL", value = "http://${aws_instance.bridge.private_ip}:8010" }], secrets = concat([for key in ["WORKSPACE_API_TOKEN", "MCP_WEBAPP_URL", "MCP_OAUTH_ISSUER_URL", "MCP_OAUTH_JWKS_URL", "MCP_OAUTH_RESOURCE_URL", "db_user", "db_password", "db_host", "db_port", "db_name"] : { name = key, valueFrom = "${data.aws_secretsmanager_secret.mcp_config.arn}:${key}::" }], [{ name = "BRIDGE_API_TOKEN", valueFrom = "${data.aws_secretsmanager_secret.bridge_config.arn}:BRIDGE_API_TOKEN::" }]), logConfiguration = { logDriver = "awslogs", options = { awslogs-group = aws_cloudwatch_log_group.service["mcp"].name, awslogs-region = var.aws_region, awslogs-stream-prefix = "ecs" } } }])
 }
 
-resource "aws_ecs_task_definition" "nginx" {
-  family                   = "${local.name}-nginx"
-  requires_compatibilities = ["FARGATE"]
-  network_mode             = "awsvpc"
-  cpu                      = 256
-  memory                   = 512
-  execution_role_arn       = aws_iam_role.execution.arn
-  task_role_arn            = aws_iam_role.nginx_task.arn
-  runtime_platform {
-    operating_system_family = "LINUX"
-    cpu_architecture        = "X86_64"
-  }
-  container_definitions = jsonencode([{ name = "nginx", image = "${aws_ecr_repository.service["nginx"].repository_url}:bootstrap", essential = true, portMappings = [{ containerPort = 8080 }], environment = [{ name = "PUBLISHED_BUILDS_BUCKET", value = aws_s3_bucket.published_builds.bucket }, { name = "PUBLISHED_BUILDS_PREFIX", value = "apps" }], logConfiguration = { logDriver = "awslogs", options = { awslogs-group = aws_cloudwatch_log_group.service["nginx"].name, awslogs-region = var.aws_region, awslogs-stream-prefix = "ecs" } } }])
-}
-
 resource "aws_ecs_service" "workspace" {
   name             = "workspace"
   cluster          = aws_ecs_cluster.main.id
@@ -451,31 +424,6 @@ resource "aws_ecs_service" "mcp" {
     target_group_arn = aws_lb_target_group.mcp.arn
     container_name   = "mcp"
     container_port   = 8001
-  }
-  deployment_circuit_breaker {
-    enable   = true
-    rollback = true
-  }
-  lifecycle {
-    ignore_changes = [task_definition, desired_count]
-  }
-}
-resource "aws_ecs_service" "nginx" {
-  name             = "nginx"
-  cluster          = aws_ecs_cluster.main.id
-  task_definition  = aws_ecs_task_definition.nginx.arn
-  desired_count    = 0
-  launch_type      = "FARGATE"
-  platform_version = "1.4.0"
-  network_configuration {
-    subnets          = values(aws_subnet.public)[*].id
-    security_groups  = [aws_security_group.tasks.id]
-    assign_public_ip = true
-  }
-  load_balancer {
-    target_group_arn = aws_lb_target_group.nginx.arn
-    container_name   = "nginx"
-    container_port   = 8080
   }
   deployment_circuit_breaker {
     enable   = true

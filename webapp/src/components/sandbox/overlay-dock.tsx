@@ -30,12 +30,25 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 
-/** Shared by the dock and the panel so both read as one surface. */
-const SURFACE =
-  "bg-background/70 shadow-xl ring-1 ring-foreground/10 backdrop-blur-xl";
+/**
+ * The panel stays opaque enough to read forms over any app, but borrows the
+ * dock's glass rim so the two still read as one family.
+ */
+const PANEL_SURFACE = "bg-background/70 glass-rim backdrop-blur-xl";
+
+/** Black-on-glass states for the controls in the dock. */
+const GLASS_BUTTON =
+  "rounded-full text-black hover:bg-black/10 hover:text-black data-[popup-open]:bg-black/15";
 
 /** Timing is supplied as custom properties so it stays tunable at runtime. */
 const EASE = "ease-[var(--dock-ease)]";
+
+/**
+ * Shared timing for everything that grows with the dock, so the resting circle
+ * swells and unrolls into the bar as one motion rather than parts arriving at
+ * different speeds. Pair with a `transition-[...]` naming the properties.
+ */
+const GROW = `duration-[var(--dock-close-duration)] ${EASE} group-data-[expanded=true]/dock:duration-[var(--dock-open-duration)] motion-reduce:transition-none`;
 
 /**
  * Staggers one control into view behind the opening track, so the row assembles
@@ -86,7 +99,7 @@ function PanelTrigger({
                 variant="ghost"
                 size="icon-lg"
                 aria-label={panel.label}
-                className="rounded-xl data-[popup-open]:bg-foreground/10"
+                className={GLASS_BUTTON}
               />
             }
           />
@@ -187,14 +200,16 @@ export function OverlayDock({
         data-expanded={expanded}
         onPointerEnter={onPointerEnter}
         onPointerLeave={onPointerLeave}
-        className={`group/dock pointer-events-auto absolute right-4 bottom-4 flex items-center rounded-xl outline-0 p-1.5 ${SURFACE}`}
+        className={`group/dock glass pointer-events-auto absolute right-4 bottom-4 flex items-center rounded-full outline-0 p-0 transition-[padding] data-[expanded=true]:p-1.5 ${GROW} data-[expanded=true]:duration-[var(--dock-open-duration)]`}
       >
-        {/* 0fr -> 1fr sizes to the content with no hardcoded width. Opening is
+        {/* 0fr -> 1fr sizes to the content with no hardcoded size. Opening is
             slower than closing: a leisurely retreat reads as lag, an unhurried
             arrival reads as considered. The row grows leftward, because the
-            container is pinned right and the mark below is its last child. */}
+            container is pinned right and the mark below is its last child.
+            Rows collapse too, so the hidden controls — taller than the resting
+            mark — don't stretch the circle into an oval. */}
         <div
-          className={`grid grid-cols-[0fr] transition-[grid-template-columns] duration-[var(--dock-close-duration)] ${EASE} will-change-[grid-template-columns] group-data-[expanded=true]/dock:grid-cols-[1fr] group-data-[expanded=true]/dock:duration-[var(--dock-open-duration)] motion-reduce:transition-none`}
+          className={`grid grid-cols-[0fr] grid-rows-[0fr] transition-[grid-template-columns,grid-template-rows] will-change-[grid-template-columns,grid-template-rows] group-data-[expanded=true]/dock:grid-cols-[1fr] group-data-[expanded=true]/dock:grid-rows-[1fr] ${GROW}`}
         >
           <div className="overflow-hidden">
             <div
@@ -214,13 +229,13 @@ export function OverlayDock({
                         render={
                           <Button
                             variant="ghost"
-                            className="h-9 gap-3 rounded-xl px-1.5 data-[popup-open]:bg-foreground/10"
+                            className={`h-9 gap-3 px-1.5 pr-3 ${GLASS_BUTTON}`}
                           />
                         }
                       />
                     }
                   >
-                    <AppTileArt className="size-7 rounded-md" />
+                    <AppTileArt className="size-7 rounded-full" />
                     <span className="text-sm font-medium">{label}</span>
                   </TooltipTrigger>
                   <TooltipContent side="top">Your apps</TooltipContent>
@@ -238,7 +253,7 @@ export function OverlayDock({
               ))}
 
               <DockReveal index={tools.length + 1}>
-                <Separator orientation="vertical" className="mx-1 h-6" />
+                <Separator orientation="vertical" className="mx-1 h-6 bg-black/20" />
               </DockReveal>
 
               {account ? (
@@ -255,18 +270,23 @@ export function OverlayDock({
         </div>
 
         {/* The mark. Last child, so it is what remains when the track above
-            collapses to nothing — and the anchor the row opens out from. The
-            artwork carries its own plate and corner radius, so it needs no
-            theming and no clipping. */}
-        <Image
-          src="/TB_logo_01.svg"
-          alt=""
-          aria-hidden
-          width={40}
-          height={40}
-          unoptimized
-          className="size-10 shrink-0"
-        />
+            collapses to nothing — and the anchor the row opens out from. At
+            rest it is the whole dock, a small glass circle; opening, it swells
+            to its full size as the padding and the row arrive. The glyph is
+            white at rest and inverts to black alongside the controls. */}
+        <span
+          className={`grid size-8 shrink-0 place-items-center transition-[width,height] group-data-[expanded=true]/dock:size-10 ${GROW}`}
+        >
+          <Image
+            src="/white-icons/F.svg"
+            alt=""
+            aria-hidden
+            width={66}
+            height={81}
+            unoptimized
+            className={`h-4 w-auto scale-75 transition-[scale,filter] group-data-[expanded=true]/dock:scale-100 group-data-[expanded=true]/dock:invert ${GROW}`}
+          />
+        </span>
       </div>
 
       <Popover<DockTarget> handle={handle} onOpenChange={setPanelOpen}>
@@ -282,7 +302,7 @@ export function OverlayDock({
               align="end"
               sideOffset={12}
               collisionPadding={16}
-              className={`flex h-[min(34rem,calc(100vh-9rem))] w-[min(52rem,calc(100vw-2rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 ${SURFACE}`}
+              className={`flex h-[min(34rem,calc(100vh-9rem))] w-[min(52rem,calc(100vw-2rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 ${PANEL_SURFACE}`}
             >
               {panel ? (
                 <DockPanel panel={panel} initialTab={payload?.tabId} appId={appId} appName={label} />

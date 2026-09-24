@@ -170,5 +170,9 @@ resource "aws_ecs_service" "bridge" {
     ignore_changes = [task_definition, desired_count]
   }
 
-  depends_on = [aws_volume_attachment.bridge_sqlite]
+  depends_on = [
+    aws_volume_attachment.bridge_sqlite,
+    aws_lb_listener_rule.bridge,
+    aws_lb_listener_rule.bridge_https,
+  ]
 }

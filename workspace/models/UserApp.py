@@ -15,6 +15,7 @@ class UserApp(Base):
     uuid: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), unique=True, server_default=text("gen_random_uuid()"))
     name: Mapped[str] = mapped_column(String(200))
     owner: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
+    forked_from_app_id: Mapped[int | None] = mapped_column(ForeignKey("app.id"), nullable=True)
     current_version: Mapped[int | None] = mapped_column(BigInteger)
     next_revision: Mapped[int] = mapped_column(BigInteger, default=1, server_default="1")
     database_mode: Mapped[str] = mapped_column(String(20), default="personal", server_default="personal")

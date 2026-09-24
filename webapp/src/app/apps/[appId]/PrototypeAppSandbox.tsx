@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { MCP_SERVER_URL } from "@/lib/mcp";
 
 import { OverlayDock } from "@/components/sandbox/overlay-dock";
 import { SandboxShell } from "@/components/sandbox/sandbox-shell";
@@ -36,7 +38,7 @@ type Overlay =
   | null;
 type PendingExecution = { params: ExecuteParams; resolve: (response: BridgeResponse) => void };
 
-type Props = { appId: string; appName: string; appUrl: string; databaseDialect: "sqlite" | "postgres"; canShare: boolean };
+type Props = { appId: string; appName: string; appUrl: string; databaseDialect: "sqlite" | "postgres"; canShare: boolean; forkedFromName?: string; newEdit?: boolean };
 
 function failure(id: string, code: string, message: string): BridgeResponse {
   return { type: "forkling:bridge:response", id, ok: false, error: { code, message } };
@@ -78,13 +80,21 @@ function isConnection(value: unknown): value is Connection {
   return typeof connection.connection_id === "string" && typeof connection.name === "string" && typeof connection.provider === "string";
 }
 
-export default function AppSandbox({ appId, appName, appUrl, databaseDialect, canShare }: Props) {
+export default function AppSandbox({ appId, appName, appUrl, databaseDialect, canShare, forkedFromName, newEdit }: Props) {
+  const router = useRouter();
   const frame = useRef<HTMLIFrameElement>(null);
   const pending = useRef(new Map<string, PendingExecution>());
   const popupWatchers = useRef(new Map<string, () => void>());
   const executing = useRef(new Set<string>());
   const [status, setStatus] = useState("Loading app");
   const [overlay, setOverlay] = useState<Overlay>(null);
+  const [showNewEdit, setShowNewEdit] = useState(Boolean(newEdit));
+
+  // Consume the onboarding flag immediately. The dialog remains open in local
+  // state, but a refresh cannot reopen it after this navigation replacement.
+  useEffect(() => {
+    if (newEdit) router.replace(`/apps/${appId}`);
+  }, [appId, newEdit, router]);
 
   const finish = useCallback((requestId: string, response: BridgeResponse) => {
     const request = pending.current.get(requestId);
@@ -448,7 +458,10 @@ export default function AppSandbox({ appId, appName, appUrl, databaseDialect, ca
   return (
     <div className="sandbox-preview">
       <SandboxShell src={appUrl} permissions={STRICT_SANDBOX_PERMISSIONS} frameRef={frame}>
-        <OverlayDock appId={appId} canShare={canShare} label={status === "App loaded" ? appName : status} />
+        <OverlayDock appId={appId} canShare={canShare} label={appName} />
+        <span className="sr-only" aria-live="polite">{status}</span>
+        {forkedFromName ? <div className="pointer-events-auto absolute left-4 top-4 rounded-full bg-background/80 px-3 py-1 text-sm backdrop-blur">Forked from {forkedFromName}</div> : null}
+        {showNewEdit ? <div className="pointer-events-auto absolute inset-0 grid place-items-center bg-black/40 p-4"><div className="w-full max-w-xl rounded-2xl bg-background p-6 shadow-xl"><h2 className="font-heading text-2xl">{appName}</h2>{forkedFromName ? <p className="mt-1 text-sm text-muted-foreground">Forked from {forkedFromName}</p> : null}<p className="mt-5 text-muted-foreground">Ask your agent to start editing this app.</p><label className="mt-5 block text-sm font-medium">MCP server URL<input readOnly value={MCP_SERVER_URL} className="mt-2 w-full rounded-md border bg-muted px-3 py-2 font-mono text-sm" /></label><button className="mt-6 rounded-md bg-primary px-4 py-2 text-primary-foreground" onClick={() => setShowNewEdit(false)}>Done</button></div></div> : null}
       {overlay && <div className="integration-overlay" role="dialog" aria-modal="true" aria-label="Integration permission">
         <section className="integration-dialog">
           {overlay.kind === "connection" ? <>

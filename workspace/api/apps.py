@@ -1,5 +1,5 @@
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 from fastapi import APIRouter, Body, Header, Query
 from workspace.api.dependencies import Service, User
 
@@ -17,6 +17,13 @@ def create_user_app(app_id: UUID, user: User, service: Service,
                     collaborative: Annotated[bool, Body(embed=True)] = False,
                     x_auth_sub: Annotated[str | None, Header(max_length=255)] = None):
     return service.create_user_app(user, app_id, name, collaborative, x_auth_sub)
+
+
+@router.post("/{app_id}/fork", operation_id="ForkUserApp")
+def fork_user_app(app_id: UUID, user: User, service: Service,
+                  name: Annotated[str | None, Body(embed=True, min_length=1, max_length=200)] = None,
+                  x_auth_sub: Annotated[str | None, Header(max_length=255)] = None):
+    return service.fork_user_app(user, app_id, uuid4(), x_auth_sub, name)
 
 
 @router.get("/{app_id}", operation_id="GetUserApp")

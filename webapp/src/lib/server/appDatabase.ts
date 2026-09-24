@@ -15,6 +15,7 @@ export type AppDatabaseContext = {
   owned: boolean;
   liveUrl?: string;
   neonConnectionUri?: string;
+  forkedFromName?: string;
 };
 
 let pool: Pool | undefined;
@@ -28,12 +29,13 @@ function database(): Pool {
 
 /** Resolve app name, database mode and private storage identity for an authenticated app user. */
 export async function appDatabaseContext(appId: string, authSub: string): Promise<AppDatabaseContext | undefined> {
-  const result = await database().query<{ database_mode: string; name: string; user_uuid: string; owned: boolean; neon_connection_uri: string | null; live_url: string | null }>(`
-    select a.database_mode, a.name, a.neon_connection_uri, a.live_url, u.uuid as user_uuid,
+  const result = await database().query<{ database_mode: string; name: string; user_uuid: string; owned: boolean; neon_connection_uri: string | null; live_url: string | null; forked_from_name: string | null }>(`
+    select a.database_mode, a.name, a.neon_connection_uri, a.live_url, parent.name as forked_from_name, u.uuid as user_uuid,
            a.owner = u.id as owned
     from app a
     join app_user_instance instance on instance.app_id = a.id
     join "user" u on u.id = instance.user_id
+    left join app parent on parent.id = a.forked_from_app_id
     where a.uuid = $1 and u.auth_sub = $2
     limit 1
   `, [appId, authSub]);
@@ -46,6 +48,7 @@ export async function appDatabaseContext(appId: string, authSub: string): Promis
     owned: row.owned,
     ...(row.live_url ? { liveUrl: row.live_url } : {}),
     ...(row.neon_connection_uri ? { neonConnectionUri: row.neon_connection_uri } : {}),
+    ...(row.forked_from_name ? { forkedFromName: row.forked_from_name } : {}),
   };
 }
 

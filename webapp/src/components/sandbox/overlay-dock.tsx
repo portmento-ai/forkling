@@ -4,6 +4,8 @@ import * as React from "react";
 import Image from "next/image";
 
 import { AppTileArt } from "@/components/sandbox/app-tile";
+import { Pencil } from "lucide-react";
+import { ForkAppPanel } from "@/components/sandbox/fork-app-panel";
 import { DockPanel } from "@/components/sandbox/dock-panel";
 import {
   DEFAULT_DOCK_ANIMATION,
@@ -252,6 +254,17 @@ export function OverlayDock({
                 </DockReveal>
               ))}
 
+              {!canShare && appId ? <DockReveal index={tools.length + 1}>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={<PopoverTrigger<DockTarget> handle={handle} payload={{ panelId: "fork" }} render={<Button variant="ghost" size="icon" aria-label="Edit app" className={GLASS_BUTTON} />} />}
+                  >
+                    <Pencil className="size-4" />
+                  </TooltipTrigger>
+                  <TooltipContent side="top">Edit app</TooltipContent>
+                </Tooltip>
+              </DockReveal> : null}
+
               <DockReveal index={tools.length + 1}>
                 <Separator orientation="vertical" className="mx-1 h-6 bg-black/20" />
               </DockReveal>
@@ -304,7 +317,7 @@ export function OverlayDock({
               collisionPadding={16}
               className={`flex h-[min(34rem,calc(100vh-9rem))] w-[min(52rem,calc(100vw-2rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 ${PANEL_SURFACE}`}
             >
-              {panel ? (
+              {payload?.panelId === "fork" && appId ? <ForkAppPanel appId={appId} appName={label} /> : panel ? (
                 <DockPanel panel={panel} initialTab={payload?.tabId} appId={appId} appName={label} />
               ) : null}
             </PopoverContent>

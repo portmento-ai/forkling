@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 from sqlalchemy import URL
+from sqlalchemy.engine import make_url
 
 from packages.correlation.shared_settings import customise_sources
 
@@ -37,12 +38,15 @@ class Settings(BaseSettings):
     db_host: str = Field(validation_alias="db_host")
     db_port: int = Field(validation_alias="db_port", ge=1, le=65535)
     db_name: str = Field(validation_alias="db_name")
+    database_url_override: SecretStr | None = Field(default=None, validation_alias="DATABASE_URL")
 
     bridge_url: str | None = Field(default=None, validation_alias="BRIDGE_URL")
     bridge_api_token: SecretStr | None = Field(default=None, validation_alias="BRIDGE_API_TOKEN")
 
     @property
     def database_url(self) -> URL:
+        if self.database_url_override is not None:
+            return make_url(self.database_url_override.get_secret_value())
         return URL.create(
             "postgresql+psycopg",
             username=self.db_user,

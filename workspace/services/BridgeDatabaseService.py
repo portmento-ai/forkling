@@ -25,7 +25,15 @@ class BridgeDatabaseService:
         except BridgeDatabaseError:
             pass
 
-    def _request(self, method: str, path: str) -> dict:
+    def clone_postgres_schema(self, source_connection_uri: str, target_connection_uri: str) -> None:
+        self._request("POST", "/internal/postgres/v1/schema/clone", json={
+            "sourceConnectionUri": source_connection_uri, "targetConnectionUri": target_connection_uri,
+        })
+
+    def clone_sqlite_schema(self, source_app_id, source_user_id, target_app_id, target_user_id) -> None:
+        self._request("POST", f"/internal/sqlite/v1/apps/{source_app_id}/users/{source_user_id}/forks/{target_app_id}/users/{target_user_id}/schema")
+
+    def _request(self, method: str, path: str, json: dict | None = None) -> dict:
         if not self.config.bridge_url or self.config.bridge_api_token is None:
             raise BridgeDatabaseError("Database Bridge is not configured")
         try:
@@ -33,7 +41,7 @@ class BridgeDatabaseService:
                 method,
                 f"{self.config.bridge_url.rstrip('/')}{path}",
                 headers=correlation_headers({"Authorization": f"Bearer {self.config.bridge_api_token.get_secret_value()}"}),
-                timeout=35,
+                timeout=120, json=json,
             )
         except httpx.HTTPError as error:
             raise BridgeDatabaseError("Database Bridge is unavailable") from error

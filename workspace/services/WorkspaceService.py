@@ -197,6 +197,41 @@ credentials, or Composio identifiers in SDK calls.
                 self.bridge_database.delete_postgres(neon_project_id)
             raise
 
+    def fork_user_app(self, user_id, source_app_id, fork_app_id, auth_sub=None, name=None):
+        """Copy source and empty schema, then build a separately deployed Worker."""
+        source = self.get_user_app(user_id, source_app_id)
+        created = self.create_user_app(user_id, fork_app_id, name or f"{source['name']} (fork)", source["database_mode"] == "collaborative", auth_sub)
+        self._record_fork_parent(user_id, source_app_id, fork_app_id)
+        source_path, target_path = self._path(source_app_id) / "source", self._path(fork_app_id) / "source"
+        FileService(source_path, self.config).files()
+        shutil.rmtree(target_path)
+        shutil.copytree(source_path, target_path, copy_function=shutil.copy2)
+        self._clone_fork_schema(user_id, source_app_id, fork_app_id)
+        build = self.build(user_id, fork_app_id, activate=True)
+        if build["status"] != "succeeded":
+            raise HTTPException(503, "Fork build failed")
+        return {**created, "live_url": build["live_url"]}
+
+    @transactional
+    def _record_fork_parent(self, user_id, source_app_id, fork_app_id, db_session: Session = None):
+        source = UserAppRepository(user_id, db_session).safe_get_by_uuid(source_app_id)
+        target = UserAppRepository(user_id, db_session).safe_get_by_uuid(fork_app_id)
+        target.forked_from_app_id = source.id
+
+    @transactional
+    def _clone_fork_schema(self, user_id, source_app_id, fork_app_id, db_session: Session = None):
+        source = UserAppRepository(user_id, db_session).safe_get_by_uuid(source_app_id)
+        target = UserAppRepository(user_id, db_session).safe_get_by_uuid(fork_app_id)
+        try:
+            if source.database_mode == "collaborative":
+                if not source.neon_connection_uri or not target.neon_connection_uri:
+                    raise HTTPException(503, "Collaborative database is not provisioned")
+                self.bridge_database.clone_postgres_schema(source.neon_connection_uri, target.neon_connection_uri)
+            else:
+                self.bridge_database.clone_sqlite_schema(source_app_id, user_id, fork_app_id, user_id)
+        except BridgeDatabaseError as error:
+            raise HTTPException(503, str(error)) from error
+
     @transactional
     def list_user_apps(self, user_id, db_session: Session = None):
         member_user = aliased(User)

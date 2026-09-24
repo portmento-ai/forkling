@@ -5,6 +5,7 @@ import logging
 import re
 import secrets
 import sqlite3
+import subprocess
 import threading
 import time
 from collections import defaultdict
@@ -93,6 +94,11 @@ class PostgresQueryRequest(QueryRequest):
 
 class PostgresSchemaRequest(BaseModel):
     connectionUri: str = Field(min_length=1, max_length=2_000)
+
+
+class PostgresSchemaCloneRequest(BaseModel):
+    sourceConnectionUri: str = Field(min_length=1, max_length=2_000)
+    targetConnectionUri: str = Field(min_length=1, max_length=2_000)
 
 
 def verify_service_token(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security)]) -> None:
@@ -310,6 +316,26 @@ def get_postgres_schema(request: PostgresSchemaRequest, _: Annotated[None, Depen
     return postgres_schema(request.connectionUri)
 
 
+@app.post("/internal/postgres/v1/schema/clone")
+def clone_postgres_schema(request: PostgresSchemaCloneRequest, _: Annotated[None, Depends(verify_service_token)]) -> dict[str, bool]:
+    """Copy DDL only. `pg_dump` preserves constraints, indexes, views and triggers."""
+    if not request.sourceConnectionUri.startswith("postgres") or not request.targetConnectionUri.startswith("postgres"):
+        raise HTTPException(422, "Invalid PostgreSQL connection URI")
+    try:
+        dump = subprocess.run(
+            ["pg_dump", "--schema-only", "--no-owner", "--no-privileges", "--format=p", request.sourceConnectionUri],
+            check=True, capture_output=True, timeout=90,
+        )
+        subprocess.run(
+            ["psql", "--single-transaction", "--set", "ON_ERROR_STOP=1", request.targetConnectionUri],
+            input=dump.stdout, check=True, capture_output=True, timeout=90,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        logger.warning("PostgreSQL schema clone failed: %s", error)
+        raise HTTPException(503, "PostgreSQL schema clone failed") from error
+    return {"cloned": True}
+
+
 @app.post("/internal/sqlite/v1/apps/{app_id}/users/{user_id}/queries", response_model=StatementResult | MultiQueryResponse)
 def execute_query(app_id: UUID, user_id: UUID, request: QueryRequest, _: Annotated[None, Depends(verify_service_token)]) -> StatementResult | MultiQueryResponse:
     statements = split_statements(request.sql)
@@ -344,3 +370,22 @@ def schema(app_id: UUID, user_id: UUID, _: Annotated[None, Depends(verify_servic
             Column(name=column["name"], type=column["type"] or "", notNull=bool(column["notnull"]), primaryKey=bool(column["pk"]))
             for column in connection.execute(f"pragma table_info({quoted_identifier(row['name'])})").fetchall()
         ]) for row in table_names]
+
+
+@app.post("/internal/sqlite/v1/apps/{source_app_id}/users/{source_user_id}/forks/{target_app_id}/users/{target_user_id}/schema")
+def clone_sqlite_schema(source_app_id: UUID, source_user_id: UUID, target_app_id: UUID, target_user_id: UUID, _: Annotated[None, Depends(verify_service_token)]) -> dict[str, bool]:
+    """Create an empty SQLite fork with the source's complete DDL, never its rows."""
+    source, target = database_path(source_app_id, source_user_id), database_path(target_app_id, target_user_id)
+    if target.exists():
+        raise HTTPException(409, "Target SQLite database already exists")
+    with locks[source], locks[target], database_connection(source) as source_connection, database_connection(target, create=True) as target_connection:
+        ddl = source_connection.execute("select sql from sqlite_master where type in ('table', 'index', 'trigger', 'view') and name not like 'sqlite_%' and sql is not null order by case type when 'table' then 1 when 'index' then 2 when 'trigger' then 3 else 4 end, name").fetchall()
+        try:
+            target_connection.execute("begin")
+            for row in ddl:
+                target_connection.execute(row["sql"])
+            target_connection.execute("commit")
+        except sqlite3.Error as error:
+            target_connection.execute("rollback")
+            raise HTTPException(400, f"SQLite schema clone failed: {error}") from error
+    return {"cloned": True}

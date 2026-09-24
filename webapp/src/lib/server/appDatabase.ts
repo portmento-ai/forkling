@@ -92,6 +92,49 @@ export type UserApp = {
   createdAt: string;
 };
 
+export type AppFork = {
+  appId: string;
+  name: string;
+  status: "creating" | "ready" | "failed";
+  error?: string;
+  createdAt: string;
+};
+
+type AppForkRow = {
+  target_app_uuid: string;
+  name: string;
+  status: AppFork["status"];
+  error: string | null;
+  created_at: Date;
+};
+
+export async function listOwnedAppForks(appId: string, authSub: string): Promise<AppFork[] | undefined> {
+  const access = await database().query<{ id: number }>(`
+    select a.id
+    from app a
+    join app_user_instance instance on instance.app_id = a.id
+    join "user" viewer on viewer.id = instance.user_id
+    where a.uuid = $1 and viewer.auth_sub = $2
+    limit 1
+  `, [appId, authSub]);
+  const sourceId = access.rows[0]?.id;
+  if (!sourceId) return undefined;
+  const result = await database().query<AppForkRow>(`
+    select job.target_app_uuid, job.name, job.status, job.error, job.created_at
+    from app_fork_job job
+    join "user" owner on owner.id = job.owner_user_id
+    where job.source_app_id = $1 and owner.auth_sub = $2
+    order by job.created_at desc
+  `, [sourceId, authSub]);
+  return result.rows.map((row) => ({
+    appId: row.target_app_uuid,
+    name: row.name,
+    status: row.status,
+    ...(row.error ? { error: row.error } : {}),
+    createdAt: row.created_at.toISOString(),
+  }));
+}
+
 export type AppInvitation = {
   id: string;
   email: string | null;

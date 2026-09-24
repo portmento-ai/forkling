@@ -17,6 +17,8 @@ def _config():
 
 def _response(request: httpx.Request) -> httpx.Response:
     path = request.url.path
+    if request.url.host == "forkling-app-app-1.example-account.workers.dev":
+        return httpx.Response(200, text="<main>Forkling</main>")
     if request.method == "GET" and path.endswith("/workers/forkling-app-app-1"):
         return httpx.Response(404, json={"success": False})
     if request.method == "POST" and path.endswith("/workers"):
@@ -71,3 +73,30 @@ def test_cloudflare_error_includes_endpoint_and_request_id():
         assert "request_id=abc123" in str(error)
     else:
         raise AssertionError("expected Cloudflare request to fail")
+
+
+def test_activation_waits_until_public_worker_is_reachable():
+    attempts = 0
+
+    def response(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        if request.url.path.endswith("/deployments"):
+            return httpx.Response(200, json={"success": True, "result": {"id": "deployment-id"}})
+        if request.url.host == "forkling-app-app-1.example-account.workers.dev":
+            attempts += 1
+            if attempts == 1:
+                raise httpx.ConnectError("not propagated", request=request)
+            return httpx.Response(200, text="ready")
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    destination = CloudflareWorkersDestination(_config(), httpx.Client(transport=httpx.MockTransport(response)))
+    destination.readiness_initial_delay_seconds = 0
+
+    deployed = destination.activate(
+        "app-1",
+        7,
+        SimpleNamespace(worker_name="forkling-app-app-1", version_id="version-id"),
+    )
+
+    assert deployed.deployment_id == "deployment-id"
+    assert attempts == 2

@@ -18,6 +18,7 @@ from database import SessionLocal
 
 
 logger = logging.getLogger(__name__)
+SCHEMA_MUTATION_SQL = re.compile(r"\b(?:alter|create|drop|rename|truncate)\b", re.IGNORECASE)
 
 
 async def _workspace_request(method: str, path: str, user_id: UUID, **kwargs) -> dict | None:
@@ -218,7 +219,9 @@ def register_tools(mcp) -> None:
 
     @mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
     async def execute_sql(app_id: str, query: str, database: str | None = None, no_transaction: bool = False) -> dict:
-        """Run write SQL or migrations against an app database. SQL is visible to the MCP client for approval. Runs in one transaction by default, with a 90-second limit. Regenerates src/database.ts after success; never hand-edit that generated helper."""
+        """Run data writes against an app database. Use create_migration for every schema change. Runs in one transaction by default, with a 90-second limit."""
+        if SCHEMA_MUTATION_SQL.search(query):
+            raise ToolError("Schema changes must use create_migration so the project migration files remain canonical.")
         user_id = _authorized_user(app_id)
         target = _database_target(app_id, database)
         if target.mode == "personal":
@@ -229,6 +232,16 @@ def register_tools(mcp) -> None:
             raise ToolError("Database service returned an invalid query response.")
         helper = await _pull_database_schema(app_id, user_id, database, None)
         return {**response, "schema_helper": helper}
+
+    @mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
+    async def create_migration(app_id: str, name: str, sql: str) -> dict:
+        """Create and apply the next project migration. This is the only tool for schema changes; it writes forkling/migrations/NNN_name.sql, applies it, and regenerates src/database.ts."""
+        user_id = _authorized_user(app_id)
+        result = await _workspace_request("POST", f"/apps/{app_id}/migrations", user_id, json={"name": name, "sql": sql})
+        if not isinstance(result, dict) or not isinstance(result.get("filename"), str):
+            raise ToolError("Workspace returned an invalid migration response.")
+        helper = await _pull_database_schema(app_id, user_id, None, None)
+        return {**result, "schema_helper": helper}
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
     async def pull_database_schema(app_id: str, database: str | None = None, helper_name: str | None = None) -> dict:

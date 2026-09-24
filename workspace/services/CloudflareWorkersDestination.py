@@ -4,6 +4,7 @@ import base64
 import hashlib
 import mimetypes
 import logging
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,9 @@ class CloudflareWorkersDestination:
     """Uploads a build as a Worker version, then promotes it on activation."""
 
     api_base_url = "https://api.cloudflare.com/client/v4"
+    readiness_timeout_seconds = 30.0
+    readiness_initial_delay_seconds = 0.25
+    readiness_max_delay_seconds = 2.0
     worker_module_name = "forkling-assets.mjs"
     worker_module = """export default {
   async fetch(request, env) {
@@ -87,6 +91,7 @@ class CloudflareWorkersDestination:
         if not isinstance(deployment_id, str) or not deployment_id:
             raise CloudflareWorkersError("Cloudflare did not return a deployment ID")
         logger.info("Cloudflare version activated: worker=%s deployment=%s", version.worker_name, deployment_id)
+        self._wait_until_ready(self.live_url(app_id, version.worker_name))
         return PublishedVersion(version.worker_name, version.version_id, deployment_id)
 
     def live_url(self, app_id: str, worker_name: str | None = None) -> str:
@@ -94,6 +99,31 @@ class CloudflareWorkersDestination:
 
     def _worker_name(self, app_id: str) -> str:
         return f"{self.worker_prefix}-{app_id}"
+
+    def _wait_until_ready(self, live_url: str) -> None:
+        deadline = time.monotonic() + self.readiness_timeout_seconds
+        delay = self.readiness_initial_delay_seconds
+        last_result = "not reachable"
+
+        while True:
+            try:
+                response = self.client.get(live_url, headers={"Cache-Control": "no-cache"})
+                if response.is_success:
+                    logger.info("Cloudflare Worker ready: url=%s status=%s", live_url, response.status_code)
+                    return
+                last_result = f"HTTP {response.status_code}"
+            except httpx.HTTPError as error:
+                last_result = type(error).__name__
+
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise CloudflareWorkersError(
+                    f"Cloudflare Worker did not become reachable within "
+                    f"{self.readiness_timeout_seconds:g}s ({last_result})"
+                )
+
+            time.sleep(min(delay, remaining))
+            delay = min(delay * 2, self.readiness_max_delay_seconds)
 
     def _ensure_worker(self, worker_name: str) -> str:
         path = f"/accounts/{self.account_id}/workers/workers/{worker_name}"

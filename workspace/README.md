@@ -62,7 +62,9 @@ workspace/.venv/bin/python -m workspace.mcp.server
 
 The MCP endpoint is `http://127.0.0.1:8001/mcp` by default. Set `MCP_PORT` to change it. The workspace API can continue running separately on port 8000.
 
-MCP tools call `WorkspaceService` directly in the same application process. They do not make HTTP calls to the workspace API. The JWT subject must be a UUID; its app access is checked against `app.owner` or `app_user_instance` before any file or build operation.
+MCP resolves the JWT subject through `user.auth_sub` and uses the persisted
+`user.uuid` as the canonical internal identity. App access is checked against
+`app.owner` or `app_user_instance` before any file or build operation.
 
 To install from the service requirements file instead of the repository package:
 

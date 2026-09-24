@@ -254,7 +254,7 @@ export function OverlayDock({
                 </DockReveal>
               ))}
 
-              {!canShare && appId ? <DockReveal index={tools.length + 1}>
+              {appId ? <DockReveal index={tools.length + 1}>
                 <Tooltip>
                   <TooltipTrigger
                     render={<PopoverTrigger<DockTarget> handle={handle} payload={{ panelId: "fork" }} render={<Button variant="ghost" size="icon" aria-label="Edit app" className={GLASS_BUTTON} />} />}

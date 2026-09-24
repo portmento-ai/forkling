@@ -2,6 +2,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import tarfile
 import tempfile
@@ -79,6 +80,10 @@ class WorkspaceService:
             raise HTTPException(422, "App name must not be blank")
         owner = db_session.scalar(select(User).where(User.uuid == user_id))
         if owner is None:
+            if auth_sub:
+                conflicting_user = db_session.scalar(select(User.uuid).where(User.auth_sub == auth_sub))
+                if conflicting_user is not None:
+                    raise HTTPException(409, "Authentication subject is linked to a different user UUID; repair the identity mapping")
             owner = User(uuid=user_id, auth_sub=auth_sub, email=f"{user_id}@internal", name="API user")
             db_session.add(owner)
             db_session.flush()
@@ -143,9 +148,10 @@ const db = await getDb();
 
 Only create a database when the app needs persistent data. Use
 `create_database` first, then use `query_database` for SELECT/EXPLAIN and
-`execute_sql` for migrations and writes. `execute_sql`
-automatically regenerates `src/database.ts`, the typed Kysely helper. Never
-hand-edit that generated file or bypass its types with casts. Use
+`create_migration` for every schema change. Use `execute_sql` only for data
+writes. Both migration creation and data writes regenerate `src/database.ts`,
+the typed Kysely helper. Never hand-edit that generated file or bypass its
+types with casts. Use
 `pull_database_schema` only when you need to regenerate it separately.
 
 ## Integrations
@@ -198,19 +204,53 @@ credentials, or Composio identifiers in SDK calls.
             raise
 
     def fork_user_app(self, user_id, source_app_id, fork_app_id, auth_sub=None, name=None):
-        """Copy source and empty schema, then build a separately deployed Worker."""
+        """Copy the project, run its canonical migrations, then deploy a new Worker."""
         source = self.get_user_app(user_id, source_app_id)
-        created = self.create_user_app(user_id, fork_app_id, name or f"{source['name']} (fork)", source["database_mode"] == "collaborative", auth_sub)
-        self._record_fork_parent(user_id, source_app_id, fork_app_id)
-        source_path, target_path = self._path(source_app_id) / "source", self._path(fork_app_id) / "source"
-        FileService(source_path, self.config).files()
-        shutil.rmtree(target_path)
-        shutil.copytree(source_path, target_path, copy_function=shutil.copy2)
-        self._clone_fork_schema(user_id, source_app_id, fork_app_id)
-        build = self.build(user_id, fork_app_id, activate=True)
-        if build["status"] != "succeeded":
-            raise HTTPException(503, "Fork build failed")
-        return {**created, "live_url": build["live_url"]}
+        fork_name = (name or f"{source['name']} (fork)").strip()
+        if not fork_name:
+            raise HTTPException(422, "App name must not be blank")
+        self._create_fork_job(user_id, source_app_id, fork_app_id, fork_name)
+        try:
+            created = self.create_user_app(user_id, fork_app_id, fork_name, source["database_mode"] == "collaborative", auth_sub)
+            self._record_fork_parent(user_id, source_app_id, fork_app_id)
+            source_path, target_path = self._path(source_app_id) / "source", self._path(fork_app_id) / "source"
+            FileService(source_path, self.config).files()
+            shutil.rmtree(target_path)
+            shutil.copytree(source_path, target_path, copy_function=shutil.copy2)
+            self._apply_fork_migrations(user_id, fork_app_id)
+            build = self.build(user_id, fork_app_id, activate=True)
+            if build["status"] != "succeeded":
+                raise HTTPException(503, "Fork build failed")
+            self._finish_fork_job(user_id, fork_app_id, "ready")
+            return {**created, "live_url": build["live_url"]}
+        except Exception as error:
+            detail = error.detail if isinstance(error, HTTPException) and isinstance(error.detail, str) else "Fork creation failed"
+            self._finish_fork_job(user_id, fork_app_id, "failed", detail[:500])
+            raise
+
+    @transactional
+    def _create_fork_job(self, user_id, source_app_id, fork_app_id, name, db_session: Session = None):
+        source = UserAppRepository(user_id, db_session).safe_get_by_uuid(source_app_id)
+        owner = db_session.scalar(select(User).where(User.uuid == user_id))
+        if owner is None:
+            raise HTTPException(404, "User not found")
+        db_session.execute(text("""
+            insert into app_fork_job (target_app_uuid, source_app_id, owner_user_id, name)
+            values (:target_app_uuid, :source_app_id, :owner_user_id, :name)
+        """), {"target_app_uuid": fork_app_id, "source_app_id": source.id, "owner_user_id": owner.id, "name": name})
+
+    @transactional
+    def _finish_fork_job(self, user_id, fork_app_id, status, error=None, db_session: Session = None):
+        updated = db_session.execute(text("""
+            update app_fork_job job
+            set status = :status, error = :error, updated_at = now()
+            from "user" owner
+            where job.owner_user_id = owner.id
+              and owner.uuid = :user_id
+              and job.target_app_uuid = :target_app_uuid
+        """), {"status": status, "error": error, "user_id": user_id, "target_app_uuid": fork_app_id})
+        if updated.rowcount != 1:
+            raise HTTPException(404, "Fork job not found")
 
     @transactional
     def _record_fork_parent(self, user_id, source_app_id, fork_app_id, db_session: Session = None):
@@ -219,18 +259,73 @@ credentials, or Composio identifiers in SDK calls.
         target.forked_from_app_id = source.id
 
     @transactional
-    def _clone_fork_schema(self, user_id, source_app_id, fork_app_id, db_session: Session = None):
-        source = UserAppRepository(user_id, db_session).safe_get_by_uuid(source_app_id)
-        target = UserAppRepository(user_id, db_session).safe_get_by_uuid(fork_app_id)
+    def _apply_fork_migrations(self, user_id, app_id, db_session: Session = None):
+        """Apply project-owned migrations to a newly provisioned database only."""
+        target = UserAppRepository(user_id, db_session).safe_get_by_uuid(app_id)
+        migrations = self._project_migrations(app_id)
         try:
-            if source.database_mode == "collaborative":
-                if not source.neon_connection_uri or not target.neon_connection_uri:
+            if target.database_mode == "collaborative":
+                if not target.neon_connection_uri:
                     raise HTTPException(503, "Collaborative database is not provisioned")
-                self.bridge_database.clone_postgres_schema(source.neon_connection_uri, target.neon_connection_uri)
             else:
-                self.bridge_database.clone_sqlite_schema(source_app_id, user_id, fork_app_id, user_id)
+                self.bridge_database.create_sqlite_database(app_id, user_id)
+            for filename, sql in migrations:
+                self._apply_migration(target, user_id, filename, sql)
         except BridgeDatabaseError as error:
             raise HTTPException(503, str(error)) from error
+
+    def _apply_migration(self, app, user_id, filename: str, sql: str) -> None:
+        escaped_filename = filename.replace("'", "''")
+        migration_sql = (
+            "create table if not exists forkling_schema_migrations "
+            "(filename text primary key, applied_at timestamp not null default current_timestamp);\n"
+            f"{sql.rstrip()}\n"
+            f"insert into forkling_schema_migrations (filename) values ('{escaped_filename}');"
+        )
+        if app.database_mode == "collaborative":
+            self.bridge_database.apply_postgres_migration(app.neon_connection_uri, migration_sql)
+        else:
+            self.bridge_database.apply_sqlite_migration(app.uuid, user_id, migration_sql)
+
+    @transactional
+    def create_migration(self, user_id, app_id, name: str, sql: str, db_session: Session = None):
+        app = UserAppRepository(user_id, db_session).lock_by_uuid(app_id)
+        slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+        if not slug:
+            raise HTTPException(422, "Migration name must contain letters or numbers")
+        migrations = self._project_migrations(app_id)
+        number = max((int(filename[:3]) for filename, _ in migrations), default=0) + 1
+        filename = f"{number:03d}_{slug}.sql"
+        source = self._path(app_id) / "source"
+        files = FileService(source, self.config)
+        path = f"forkling/migrations/{filename}"
+        files.write(path, sql)
+        try:
+            if app.database_mode == "personal":
+                self.bridge_database.create_sqlite_database(app_id, user_id)
+            self._apply_migration(app, user_id, filename, sql)
+        except BridgeDatabaseError as error:
+            files.delete(path)
+            raise HTTPException(503, str(error)) from error
+        return {"filename": filename, "path": path}
+
+    def _project_migrations(self, app_id) -> list[tuple[str, str]]:
+        directory = self._path(app_id) / "source" / "forkling" / "migrations"
+        if not directory.exists():
+            return []
+        if directory.is_symlink() or not directory.is_dir():
+            raise HTTPException(400, "Invalid project migrations directory")
+        migrations = []
+        for path in directory.iterdir():
+            if path.is_symlink() or not path.is_file():
+                raise HTTPException(400, "Invalid project migration")
+            if not re.fullmatch(r"\d{3}_[a-z0-9][a-z0-9_]*\.sql", path.name):
+                raise HTTPException(422, "Migration files must be named 001_description.sql")
+            try:
+                migrations.append((path.name, path.read_text(encoding="utf-8")))
+            except UnicodeDecodeError as error:
+                raise HTTPException(422, f"Migration {path.name} must be UTF-8") from error
+        return sorted(migrations)
 
     @transactional
     def list_user_apps(self, user_id, db_session: Session = None):

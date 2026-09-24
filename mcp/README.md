@@ -36,6 +36,11 @@ calls. For personal apps, it creates that user's SQLite database. Collaborative
 apps receive their shared Neon Postgres database at app creation; this tool
 generates the typed `src/database.ts` Kysely helper for either mode.
 
+Use `create_migration(app_id, name, sql)` for every schema change. It creates
+the next `forkling/migrations/NNN_name.sql` file, applies it to the development
+database, and regenerates the typed helper. `execute_sql` is for data writes;
+it rejects schema-changing SQL so migration files remain the source of truth.
+
 The SDK publishes RFC 9728 Protected Resource Metadata at:
 
 ```text

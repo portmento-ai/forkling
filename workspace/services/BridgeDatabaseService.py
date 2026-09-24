@@ -25,13 +25,14 @@ class BridgeDatabaseService:
         except BridgeDatabaseError:
             pass
 
-    def clone_postgres_schema(self, source_connection_uri: str, target_connection_uri: str) -> None:
-        self._request("POST", "/internal/postgres/v1/schema/clone", json={
-            "sourceConnectionUri": source_connection_uri, "targetConnectionUri": target_connection_uri,
-        })
+    def create_sqlite_database(self, app_id, user_id) -> None:
+        self._request("POST", f"/internal/sqlite/v1/apps/{app_id}/users/{user_id}/database")
 
-    def clone_sqlite_schema(self, source_app_id, source_user_id, target_app_id, target_user_id) -> None:
-        self._request("POST", f"/internal/sqlite/v1/apps/{source_app_id}/users/{source_user_id}/forks/{target_app_id}/users/{target_user_id}/schema")
+    def apply_sqlite_migration(self, app_id, user_id, sql: str) -> None:
+        self._request("POST", f"/internal/sqlite/v1/apps/{app_id}/users/{user_id}/queries", json={"sql": sql, "mode": "write"})
+
+    def apply_postgres_migration(self, connection_uri: str, sql: str) -> None:
+        self._request("POST", "/internal/postgres/v1/queries", json={"connectionUri": connection_uri, "sql": sql, "mode": "write"})
 
     def _request(self, method: str, path: str, json: dict | None = None) -> dict:
         if not self.config.bridge_url or self.config.bridge_api_token is None:

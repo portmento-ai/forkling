@@ -1,12 +1,12 @@
 # App forking
 
-Forking creates a separately owned app, copies its editable source, and clones
-only database schema. Rows, integration grants, connections, build history and
-Cloudflare deployments are not copied. The fork is built and activated into a
-new Cloudflare Worker derived from its new app UUID.
+Forking creates a separately owned app, copies its editable source, provisions
+a fresh database, and applies `forkling/migrations/*.sql` in filename order.
+Those files are the canonical database schema. Forkling never infers a fork
+schema from a live database. Rows, integration grants, connections, build
+history and Cloudflare deployments are not copied.
 
-Bridge clones SQLite DDL in one SQLite transaction. PostgreSQL uses
-`pg_dump --schema-only` and `psql --single-transaction`, preserving DDL without
-copying rows. Those steps are atomic per database; the source, control plane,
-Neon and Cloudflare workflow uses compensation and never returns a live URL
-until the fork build and Worker activation succeed.
+Migration files must be named `001_initial.sql`, `002_add_tasks.sql`, and so
+on. Each file runs in a database transaction. The database provider, Workspace
+control plane and Cloudflare deployment cannot form one distributed transaction,
+so a later deployment failure may leave an unpublished fork for recovery.

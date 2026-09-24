@@ -1,27 +1,52 @@
-from uuid import NAMESPACE_URL, UUID, uuid5
+from uuid import UUID, uuid4
 
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.mcpserver.exceptions import ToolError
 from sqlalchemy import text
 
-from config import settings
 from database import SessionLocal
 
 
-def current_user_id() -> UUID:
-    """Return a stable UUID for the OpenID Connect subject on this request."""
-    access_token = get_access_token()
-    if access_token is None or not access_token.subject:
-        raise ToolError("Authentication is required.")
-    return uuid5(NAMESPACE_URL, f"{settings.oauth_issuer_url}:{access_token.subject}")
-
-
 def current_auth_sub() -> str:
-    """Return the OIDC subject used by the Workspace Bridge to resolve a User."""
+    """Return the OIDC subject used only to look up the internal User."""
     access_token = get_access_token()
     if access_token is None or not access_token.subject:
         raise ToolError("Authentication is required.")
     return access_token.subject
+
+
+def current_user_id() -> UUID:
+    """Resolve the canonical internal UUID for the authenticated subject."""
+    auth_sub = current_auth_sub()
+    with SessionLocal() as db:
+        existing = db.scalar(
+            text('select uuid from "user" where auth_sub=:auth_sub'),
+            {"auth_sub": auth_sub},
+        )
+        if existing is not None:
+            return UUID(str(existing))
+
+        user_id = uuid4()
+        created = db.scalar(
+            text('''
+                insert into "user" (uuid, auth_sub, email, name)
+                values (:user_id, :auth_sub, :email, 'API user')
+                on conflict do nothing
+                returning uuid
+            '''),
+            {"user_id": user_id, "auth_sub": auth_sub, "email": f"{user_id}@internal"},
+        )
+        if created is None:
+            # Another request may have created the subject while this request
+            # was inserting it. Read the persisted canonical UUID.
+            created = db.scalar(
+                text('select uuid from "user" where auth_sub=:auth_sub'),
+                {"auth_sub": auth_sub},
+            )
+        db.commit()
+    if created is None:
+        raise ToolError("Unable to resolve the authenticated user.")
+    return UUID(str(created))
 
 
 def authorize_app(user_id: UUID, app_id: str) -> UUID:
@@ -47,13 +72,4 @@ def authorize_app(user_id: UUID, app_id: str) -> UUID:
         )
     if owner is None and member is None:
         raise ToolError("Access denied for this app.")
-    if user is not None and user["auth_sub"] is None:
-        with SessionLocal() as db:
-            updated = db.execute(
-                text('update "user" set auth_sub=:auth_sub where uuid=:user_id and auth_sub is null'),
-                {"auth_sub": auth_sub, "user_id": user_id},
-            )
-            db.commit()
-            if updated.rowcount == 0:
-                raise ToolError("User authentication subject does not match.")
     return user_id

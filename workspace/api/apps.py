@@ -22,8 +22,16 @@ def create_user_app(app_id: UUID, user: User, service: Service,
 @router.post("/{app_id}/fork", operation_id="ForkUserApp")
 def fork_user_app(app_id: UUID, user: User, service: Service,
                   name: Annotated[str | None, Body(embed=True, min_length=1, max_length=200)] = None,
+                  fork_app_id: Annotated[UUID | None, Body(embed=True)] = None,
                   x_auth_sub: Annotated[str | None, Header(max_length=255)] = None):
-    return service.fork_user_app(user, app_id, uuid4(), x_auth_sub, name)
+    return service.fork_user_app(user, app_id, fork_app_id or uuid4(), x_auth_sub, name)
+
+
+@router.post("/{app_id}/migrations", operation_id="CreateMigration")
+def create_migration(app_id: UUID, user: User, service: Service,
+                     name: Annotated[str, Body(min_length=1, max_length=100)],
+                     sql: Annotated[str, Body(min_length=1, max_length=100_000)]):
+    return service.create_migration(user, app_id, name, sql)
 
 
 @router.get("/{app_id}", operation_id="GetUserApp")

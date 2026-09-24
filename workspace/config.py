@@ -46,7 +46,9 @@ class Settings(BaseSettings):
     @property
     def database_url(self) -> URL:
         if self.database_url_override is not None:
-            return make_url(self.database_url_override.get_secret_value())
+            # The workspace database host is configured independently so local
+            # Compose, ECS, and secret-backed URLs always target the same DB.
+            return make_url(self.database_url_override.get_secret_value()).set(host=self.db_host)
         return URL.create(
             "postgresql+psycopg",
             username=self.db_user,

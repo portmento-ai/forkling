@@ -14,10 +14,11 @@ Successful build files are stored in the private, versioned S3 bucket at
 
 Terraform owns the cluster, networking, ALB, storage, IAM, secrets access, and
 image repositories. The **Deploy stage** GitHub Actions workflow owns ECS task
-definitions and services: it registers image-digest-pinned definitions, creates
-missing services, and updates existing ones. The `ecs_handoff.tf` removed blocks
-release previously Terraform-managed ECS services and task definitions from state
-without deleting the running resources.
+definitions and service deployments: it pushes the `latest` image and asks ECS
+to start a new deployment. Keep each service's task definition, environment
+variables, and Secrets Manager references current in ECS. The services must
+already exist. The `ecs_handoff.tf` removed blocks released the existing ECS
+resources from Terraform state without deleting them.
 
 ## Runtime configuration
 
@@ -75,8 +76,7 @@ terraform apply
 ```
 
 Then run the **Deploy stage** GitHub Actions workflow. The existing GitHub role
-needs ECR push permissions for the three repositories and ECS task-definition
-registration/update permissions for this cluster.
+needs ECR push permissions and ECS service update permissions for this cluster.
 
 S3 remains private, encrypted, versioned, and accessible only through task IAM
 roles. Enable CloudTrail S3 data events and CloudWatch alarms before production.

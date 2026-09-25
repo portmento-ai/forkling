@@ -167,7 +167,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "published_builds"
 resource "aws_ecr_repository" "service" {
   for_each             = toset(["workspace", "mcp", "bridge"])
   name                 = "${local.name}-${each.value}"
-  image_tag_mutability = "IMMUTABLE"
+  image_tag_mutability = "MUTABLE"
   image_scanning_configuration {
     scan_on_push = true
   }

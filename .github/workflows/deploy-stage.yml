@@ -3,6 +3,7 @@ name: Deploy stage
 on:
   push:
     tags: ["*"]
+  workflow_dispatch:
 permissions:
   contents: read
   id-token: write
@@ -34,31 +35,15 @@ jobs:
       - name: Build and push images
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
-          IMAGE_TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-
-          if [[ ! "$IMAGE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
-            echo "Git tag '$IMAGE_TAG' cannot be used as a Docker image tag." >&2
-            echo "Use a Docker-compatible tag such as v0.1.0." >&2
-            exit 1
-          fi
 
           build_and_push() {
             local service="$1"
             local dockerfile="$2"
-            local image="${REGISTRY}/stage-web-vibe-${service}:${IMAGE_TAG}"
-
-            # ECR tags are immutable. Workflow re-runs deploy the existing
-            # image built for this Git tag instead of attempting to overwrite it.
-            if aws ecr describe-images \
-              --repository-name "stage-web-vibe-${service}" \
-              --image-ids "imageTag=${IMAGE_TAG}" >/dev/null 2>&1; then
-              echo "Reusing existing image: $image"
-            else
-              docker build --file "$dockerfile" --tag "$image" .
-              docker push "$image"
-            fi
+            local image="${REGISTRY}/stage-web-vibe-${service}:latest"
+            docker build --file "$dockerfile" --tag "$image" .
+            docker push "$image"
           }
 
           build_and_push workspace workspace/Dockerfile
@@ -69,15 +54,23 @@ jobs:
     needs: build_and_push
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: arn:aws:iam::547279162771:role/GitHubActionsRole
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Register task definitions and deploy services
-        env:
-          IMAGE_TAG: ${{ github.ref_name }}
-        run: bash .github/scripts/deploy-stage-ecs.sh
+      - name: Deploy services
+        run: |
+          set -euo pipefail
+
+          for service in workspace mcp bridge; do
+            aws ecs update-service \
+              --cluster "$ECS_CLUSTER" \
+              --service "$service" \
+              --desired-count 1 \
+              --force-new-deployment >/dev/null
+            aws ecs wait services-stable \
+              --cluster "$ECS_CLUSTER" \
+              --services "$service"
+          done

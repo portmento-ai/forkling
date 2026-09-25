@@ -1,6 +1,10 @@
 export type TokenGetter = () => Promise<string | null>;
 
-const DATABASE_BRIDGE_URL = (process.env.NEXT_PUBLIC_DATABASE_BRIDGE_URL ?? "http://localhost:8010").replace(/\/$/, "");
+function databaseBridgeUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_DATABASE_BRIDGE_URL;
+  if (!configured) throw new Error("NEXT_PUBLIC_DATABASE_BRIDGE_URL is not configured");
+  return configured.replace(/\/$/, "");
+}
 
 export async function databaseBridgeFetch(
   getToken: TokenGetter,
@@ -11,7 +15,7 @@ export async function databaseBridgeFetch(
   const token = await getToken();
   if (!token) throw new Error("Authentication is required");
   return fetch(
-    `${DATABASE_BRIDGE_URL}/internal/postgres/v1/apps/${encodeURIComponent(appId)}/${operation}`,
+    `${databaseBridgeUrl()}/internal/postgres/v1/apps/${encodeURIComponent(appId)}/${operation}`,
     {
       ...init,
       headers: {

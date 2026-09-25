@@ -71,7 +71,7 @@ from the platform database. Its secret therefore includes:
   "NEON_API_KEY": "...",
   "BRIDGE_OAUTH_ISSUER_URL": "https://your-clerk-domain",
   "BRIDGE_OAUTH_JWKS_URL": "https://your-clerk-domain/.well-known/jwks.json",
-  "BRIDGE_ALLOWED_ORIGINS": "https://forkling.dev,https://www.forkling.dev",
+  "BRIDGE_ALLOWED_ORIGINS": "https://app.forkling.dev,https://forkling.dev,https://www.forkling.dev",
   "db_user": "...",
   "db_password": "...",
   "db_host": "...",

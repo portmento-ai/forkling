@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useAuth } from "@clerk/nextjs";
+import { databaseBridgeFetch } from "@/lib/database-bridge";
 
 const BRIDGE_CONNECT_MESSAGE = "forkling:bridge:connect";
 const INTEGRATION_CALLBACK_MESSAGE = "forkling:integration:callback";
@@ -51,6 +53,7 @@ function isConnection(value: unknown): value is Connection {
 }
 
 export default function AppSandbox({ appId, appUrl, databaseDialect }: Props) {
+  const { getToken } = useAuth();
   const frame = useRef<HTMLIFrameElement>(null);
   const loadTimer = useRef<number | null>(null);
   const bridgeConnected = useRef(false);
@@ -121,15 +124,15 @@ export default function AppSandbox({ appId, appUrl, databaseDialect }: Props) {
 
   const executeDatabase = useCallback(async (request: BridgeRequest, params: DatabaseParams): Promise<BridgeResponse> => {
     try {
-      const response = await fetch(`/bridge/apps/${appId}/db/execute`, {
+      const response = await databaseBridgeFetch(getToken, appId, "queries", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(params),
       });
       const payload: unknown = await response.json().catch(() => undefined);
       if (!response.ok) {
-        const message = payload && typeof payload === "object" && typeof (payload as { error?: unknown }).error === "string"
-          ? (payload as { error: string }).error
+        const message = payload && typeof payload === "object" && typeof ((payload as { error?: unknown; detail?: unknown }).error ?? (payload as { detail?: unknown }).detail) === "string"
+          ? String((payload as { error?: unknown; detail?: unknown }).error ?? (payload as { detail?: unknown }).detail)
           : "Database query failed.";
         console.error("Forkling database request failed", {
           appId,
@@ -150,7 +153,7 @@ export default function AppSandbox({ appId, appUrl, databaseDialect }: Props) {
       setStatus("Database service unavailable");
       return failure(request.id, "DATABASE_UNAVAILABLE", "Database service is unavailable.");
     }
-  }, [appId]);
+  }, [appId, getToken]);
 
   const startConnection = useCallback(async () => {
     if (!overlay || overlay.kind !== "connection") return;

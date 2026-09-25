@@ -17,9 +17,12 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 import httpx
+import jwt
 import psycopg
+from fastapi.middleware.cors import CORSMiddleware
 from psycopg.rows import dict_row
 from psycopg import RawCursor
+from psycopg.conninfo import make_conninfo
 
 from .config import settings
 from packages.correlation import CorrelationIdFilter, CorrelationIdMiddleware, correlation_headers
@@ -46,6 +49,15 @@ if not logger.handlers:
 
 app = FastAPI(title="Forkling SQLite Manager")
 app.add_middleware(CorrelationIdMiddleware)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[origin.strip() for origin in settings.allowed_origins.split(",") if origin.strip()],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Correlation-ID"],
+)
+
+oidc_jwks = jwt.PyJWKClient(settings.oauth_jwks_url) if settings.oauth_jwks_url else None
 
 
 class QueryRequest(BaseModel):
@@ -100,6 +112,85 @@ def verify_service_token(credentials: Annotated[HTTPAuthorizationCredentials | N
         raise HTTPException(503, "SQLite manager is not configured")
     if credentials is None or not secrets.compare_digest(credentials.credentials, DATABASE_TOKEN):
         raise HTTPException(401, "Invalid service credentials")
+
+
+def authenticated_subject(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security)]) -> str:
+    """Validate the caller's OIDC token and return its external subject."""
+    if not settings.oauth_issuer_url or oidc_jwks is None:
+        raise HTTPException(503, "User authentication is not configured")
+    if credentials is None:
+        raise HTTPException(401, "Authentication is required")
+    try:
+        signing_key = oidc_jwks.get_signing_key_from_jwt(credentials.credentials)
+        options = {"require": ["sub", "exp", "iss"], "verify_aud": bool(settings.oauth_audience)}
+        arguments = {"audience": settings.oauth_audience} if settings.oauth_audience else {}
+        claims = jwt.decode(
+            credentials.credentials,
+            signing_key.key,
+            algorithms=["RS256"],
+            issuer=settings.oauth_issuer_url,
+            options=options,
+            **arguments,
+        )
+    except jwt.PyJWTError as error:
+        logger.warning("OIDC bearer token rejected: %s", error)
+        raise HTTPException(401, "Invalid user credentials") from error
+    return str(claims["sub"])
+
+
+class AppDatabaseContext(BaseModel):
+    dialect: Literal["sqlite", "postgres"]
+    user_id: UUID
+    owned: bool
+    connection_uri: str | None = None
+
+
+def platform_connection() -> psycopg.Connection:
+    if not all((settings.db_user, settings.db_password, settings.db_host, settings.db_name)):
+        raise HTTPException(503, "Platform database is not configured")
+    conninfo = make_conninfo(
+        user=settings.db_user,
+        password=settings.db_password.get_secret_value(),
+        host=settings.db_host,
+        port=settings.db_port,
+        dbname=settings.db_name,
+        **({"sslmode": settings.db_sslmode} if settings.db_sslmode else {}),
+    )
+    try:
+        return psycopg.connect(conninfo, connect_timeout=10, row_factory=dict_row)
+    except psycopg.Error as error:
+        logger.exception("Platform database connection failed")
+        raise HTTPException(503, "Platform database is unavailable") from error
+
+
+def authorized_app(app_id: UUID, auth_sub: str) -> AppDatabaseContext:
+    """Resolve storage only after proving this identity has an app instance."""
+    with platform_connection() as connection, connection.cursor() as cursor:
+        cursor.execute(
+            '''
+            select a.database_mode, a.neon_connection_uri, viewer.uuid as user_uuid,
+                   a.owner = viewer.id as owned
+            from app a
+            join app_user_instance instance on instance.app_id = a.id
+            join "user" viewer on viewer.id = instance.user_id
+            where a.uuid = %s and viewer.auth_sub = %s
+            limit 1
+            ''',
+            (app_id, auth_sub),
+        )
+        row = cursor.fetchone()
+    if row is None:
+        raise HTTPException(404, "App access was not found")
+    dialect = "postgres" if row["database_mode"] == "collaborative" else "sqlite"
+    connection_uri = row["neon_connection_uri"]
+    if dialect == "postgres" and not connection_uri:
+        raise HTTPException(503, "The collaborative database is still being provisioned")
+    return AppDatabaseContext(
+        dialect=dialect,
+        user_id=row["user_uuid"],
+        owned=bool(row["owned"]),
+        connection_uri=connection_uri,
+    )
 
 
 def database_path(app_id: UUID, user_id: UUID) -> Path:
@@ -259,6 +350,40 @@ def postgres_schema(connection_uri: str) -> list[Table]:
     return [Table(name=name, columns=columns) for name, columns in tables.items()]
 
 
+def sqlite_query(app_id: UUID, user_id: UUID, request: QueryRequest) -> StatementResult | MultiQueryResponse:
+    statements = split_statements(request.sql)
+    if not statements:
+        raise HTTPException(400, "SQL must contain a statement")
+    validate_query(request, statements)
+    path = database_path(app_id, user_id)
+    deadline = time.monotonic() + QUERY_TIMEOUT_SECONDS
+    with locks[path], database_connection(path) as connection:
+        connection.set_progress_handler(lambda: 1 if time.monotonic() >= deadline else 0, 1_000)
+        try:
+            if request.mode == "write" and not request.no_transaction:
+                connection.execute("begin")
+            results = [execute_statement(connection, statement, request.parameters if len(statements) == 1 else []) for statement in statements]
+            if request.mode == "write" and not request.no_transaction:
+                connection.execute("commit")
+        except sqlite3.Error as error:
+            if connection.in_transaction:
+                connection.rollback()
+            raise HTTPException(400, f"SQLite query failed: {error}") from error
+        finally:
+            connection.set_progress_handler(None, 0)
+    return results[0] if len(results) == 1 else MultiQueryResponse(results=results)
+
+
+def sqlite_schema(app_id: UUID, user_id: UUID) -> list[Table]:
+    path = database_path(app_id, user_id)
+    with locks[path], database_connection(path) as connection:
+        table_names = connection.execute("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name").fetchall()
+        return [Table(name=row["name"], columns=[
+            Column(name=column["name"], type=column["type"] or "", notNull=bool(column["notnull"]), primaryKey=bool(column["pk"]))
+            for column in connection.execute(f"pragma table_info({quoted_identifier(row['name'])})").fetchall()
+        ]) for row in table_names]
+
+
 @app.get("/internal/sqlite/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -312,35 +437,64 @@ def get_postgres_schema(request: PostgresSchemaRequest, _: Annotated[None, Depen
 
 @app.post("/internal/sqlite/v1/apps/{app_id}/users/{user_id}/queries", response_model=StatementResult | MultiQueryResponse)
 def execute_query(app_id: UUID, user_id: UUID, request: QueryRequest, _: Annotated[None, Depends(verify_service_token)]) -> StatementResult | MultiQueryResponse:
-    statements = split_statements(request.sql)
-    if not statements:
-        raise HTTPException(400, "SQL must contain a statement")
-    validate_query(request, statements)
-    path = database_path(app_id, user_id)
-    deadline = time.monotonic() + QUERY_TIMEOUT_SECONDS
-    with locks[path], database_connection(path) as connection:
-        connection.set_progress_handler(lambda: 1 if time.monotonic() >= deadline else 0, 1_000)
-        try:
-            if request.mode == "write" and not request.no_transaction:
-                connection.execute("begin")
-            results = [execute_statement(connection, statement, request.parameters if len(statements) == 1 else []) for statement in statements]
-            if request.mode == "write" and not request.no_transaction:
-                connection.execute("commit")
-        except sqlite3.Error as error:
-            if connection.in_transaction:
-                connection.rollback()
-            raise HTTPException(400, f"SQLite query failed: {error}") from error
-        finally:
-            connection.set_progress_handler(None, 0)
-    return results[0] if len(results) == 1 else MultiQueryResponse(results=results)
+    return sqlite_query(app_id, user_id, request)
 
 
 @app.get("/internal/sqlite/v1/apps/{app_id}/users/{user_id}/schema", response_model=list[Table])
 def schema(app_id: UUID, user_id: UUID, _: Annotated[None, Depends(verify_service_token)]) -> list[Table]:
-    path = database_path(app_id, user_id)
-    with locks[path], database_connection(path) as connection:
-        table_names = connection.execute("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name").fetchall()
-        return [Table(name=row["name"], columns=[
-            Column(name=column["name"], type=column["type"] or "", notNull=bool(column["notnull"]), primaryKey=bool(column["pk"]))
-            for column in connection.execute(f"pragma table_info({quoted_identifier(row['name'])})").fetchall()
-        ]) for row in table_names]
+    return sqlite_schema(app_id, user_id)
+
+
+@app.post("/internal/postgres/v1/apps/{app_id}/queries", response_model=StatementResult | MultiQueryResponse)
+def execute_authorized_query(
+    app_id: UUID,
+    request: QueryRequest,
+    auth_sub: Annotated[str, Depends(authenticated_subject)],
+) -> StatementResult | MultiQueryResponse:
+    context = authorized_app(app_id, auth_sub)
+    if context.dialect == "postgres":
+        return postgres_query(PostgresQueryRequest(
+            connectionUri=context.connection_uri or "",
+            sql=request.sql,
+            parameters=request.parameters,
+            mode=request.mode,
+            no_transaction=request.no_transaction,
+        ))
+    return sqlite_query(app_id, context.user_id, request)
+
+
+@app.get("/internal/postgres/v1/apps/{app_id}/schema")
+def get_authorized_schema(
+    app_id: UUID,
+    auth_sub: Annotated[str, Depends(authenticated_subject)],
+) -> dict[str, object]:
+    context = authorized_app(app_id, auth_sub)
+    tables = postgres_schema(context.connection_uri or "") if context.dialect == "postgres" else sqlite_schema(app_id, context.user_id)
+    return {
+        "tables": [table.model_dump() for table in tables],
+        "dialect": context.dialect,
+        "canPreviewRows": context.dialect == "sqlite" or context.owned,
+    }
+
+
+@app.get("/internal/postgres/v1/apps/{app_id}/rows")
+def get_authorized_rows(
+    app_id: UUID,
+    table: str,
+    auth_sub: Annotated[str, Depends(authenticated_subject)],
+) -> dict[str, object]:
+    context = authorized_app(app_id, auth_sub)
+    if context.dialect == "postgres" and not context.owned:
+        raise HTTPException(403, "Only the app owner can preview rows on a shared app")
+    tables = postgres_schema(context.connection_uri or "") if context.dialect == "postgres" else sqlite_schema(app_id, context.user_id)
+    selected = next((candidate for candidate in tables if candidate.name == table), None)
+    if selected is None:
+        raise HTTPException(404, "Table was not found")
+    request = QueryRequest(sql=f"select * from {quoted_identifier(selected.name)} limit 5", mode="read")
+    if context.dialect == "postgres":
+        result = postgres_query(PostgresQueryRequest(connectionUri=context.connection_uri or "", **request.model_dump()))
+    else:
+        result = sqlite_query(app_id, context.user_id, request)
+    if not isinstance(result, StatementResult):
+        raise HTTPException(500, "Unexpected database response")
+    return {"rows": result.rows, "columns": [column.name for column in selected.columns]}

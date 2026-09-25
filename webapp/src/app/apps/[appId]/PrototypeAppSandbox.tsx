@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useAuth } from "@clerk/nextjs";
 import { MCP_SERVER_URL } from "@/lib/mcp";
+import { databaseBridgeFetch } from "@/lib/database-bridge";
 
 import { OverlayDock } from "@/components/sandbox/overlay-dock";
 import { SandboxShell } from "@/components/sandbox/sandbox-shell";
@@ -81,6 +83,7 @@ function isConnection(value: unknown): value is Connection {
 }
 
 export default function AppSandbox({ appId, appName, appUrl, databaseDialect, canShare, forkedFromName, newEdit }: Props) {
+  const { getToken } = useAuth();
   const router = useRouter();
   const frame = useRef<HTMLIFrameElement>(null);
   const pending = useRef(new Map<string, PendingExecution>());
@@ -120,8 +123,8 @@ export default function AppSandbox({ appId, appName, appUrl, databaseDialect, ca
       });
       const payload: unknown = await response.json().catch(() => undefined);
       if (!response.ok) {
-        const message = payload && typeof payload === "object" && typeof (payload as { error?: unknown }).error === "string"
-          ? (payload as { error: string }).error
+        const message = payload && typeof payload === "object" && typeof ((payload as { error?: unknown; detail?: unknown }).error ?? (payload as { detail?: unknown }).detail) === "string"
+          ? String((payload as { error?: unknown; detail?: unknown }).error ?? (payload as { detail?: unknown }).detail)
           : "Integration execution failed.";
         console.error("Forkling integration request failed", {
           appId,
@@ -176,7 +179,7 @@ export default function AppSandbox({ appId, appName, appUrl, databaseDialect, ca
 
   const executeDatabase = useCallback(async (request: BridgeRequest, params: DatabaseParams): Promise<BridgeResponse> => {
     try {
-      const response = await fetch(`/bridge/apps/${appId}/db/execute`, {
+      const response = await databaseBridgeFetch(getToken, appId, "queries", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(params),
@@ -205,7 +208,7 @@ export default function AppSandbox({ appId, appName, appUrl, databaseDialect, ca
       setStatus("Database service unavailable");
       return failure(request.id, "DATABASE_UNAVAILABLE", "Database service is unavailable.");
     }
-  }, [appId]);
+  }, [appId, getToken]);
 
   const startConnection = useCallback(async () => {
     if (!overlay || overlay.kind !== "connection") return;

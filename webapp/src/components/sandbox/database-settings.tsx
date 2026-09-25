@@ -1,7 +1,9 @@
 "use client"
 
 import * as React from "react"
+import { useAuth } from "@clerk/nextjs"
 import { useParams } from "next/navigation"
+import { databaseBridgeFetch } from "@/lib/database-bridge"
 import { Database, Lock, TriangleAlert } from "lucide-react"
 
 import type { AppDatabaseDialect, SchemaTable } from "@/lib/database-schema"
@@ -195,6 +197,7 @@ type RowState =
   | { status: "error"; message: string }
 
 function RowPreview({ table, canPreviewRows }: { table: SchemaTable; canPreviewRows: boolean }) {
+  const { getToken } = useAuth()
   const params = useParams<{ appId?: string }>()
   const appId = params?.appId
   const [state, setState] = React.useState<RowState>({ status: "loading" })
@@ -210,15 +213,15 @@ function RowPreview({ table, canPreviewRows }: { table: SchemaTable; canPreviewR
   React.useEffect(() => {
     if (!appId || !canPreviewRows) return
     const controller = new AbortController()
-    fetch(`/bridge/apps/${appId}/db/rows?table=${encodeURIComponent(table.name)}`, {
+    databaseBridgeFetch(getToken, appId, `rows?table=${encodeURIComponent(table.name)}`, {
       signal: controller.signal,
     })
       .then(async (response) => {
         const body = (await response.json().catch(() => undefined)) as
-          | { rows?: Record<string, unknown>[]; error?: string }
+          | { rows?: Record<string, unknown>[]; error?: string; detail?: string }
           | undefined
         if (!response.ok || !body?.rows) {
-          setState({ status: "error", message: body?.error ?? "These rows could not be read." })
+          setState({ status: "error", message: body?.error ?? body?.detail ?? "These rows could not be read." })
           return
         }
         setState({ status: "ready", rows: body.rows })
@@ -229,7 +232,7 @@ function RowPreview({ table, canPreviewRows }: { table: SchemaTable; canPreviewR
         setState({ status: "error", message: "These rows could not be read." })
       })
     return () => controller.abort()
-  }, [appId, canPreviewRows, table.name])
+  }, [appId, canPreviewRows, getToken, table.name])
 
   if (!canPreviewRows) {
     return (

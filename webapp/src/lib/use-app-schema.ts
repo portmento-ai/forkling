@@ -2,8 +2,10 @@
 
 import * as React from "react"
 import { useParams } from "next/navigation"
+import { useAuth } from "@clerk/nextjs"
 
 import type { AppSchema } from "@/lib/database-schema"
+import { databaseBridgeFetch } from "@/lib/database-bridge"
 
 export type AppSchemaState =
   /** Nothing to load: either no app in the route, or the caller did not ask. */
@@ -20,6 +22,7 @@ export type AppSchemaState =
  * schema request for a panel that will never show it.
  */
 export function useAppSchema(enabled: boolean): AppSchemaState {
+  const { getToken } = useAuth()
   // The dock only mounts inside `/apps/[appId]`, so the route carries the app.
   const params = useParams<{ appId?: string }>()
   const appId = params?.appId
@@ -41,13 +44,13 @@ export function useAppSchema(enabled: boolean): AppSchemaState {
   React.useEffect(() => {
     if (!active || !appId) return
     const controller = new AbortController()
-    fetch(`/bridge/apps/${appId}/db/schema`, { signal: controller.signal })
+    databaseBridgeFetch(getToken, appId, "schema", { signal: controller.signal })
       .then(async (response) => {
         const body = (await response.json().catch(() => undefined)) as
-          | (Partial<AppSchema> & { error?: string })
+          | (Partial<AppSchema> & { error?: string; detail?: string })
           | undefined
         if (!response.ok || !body?.tables || !body.dialect) {
-          setState({ status: "error", message: body?.error ?? "The database could not be read." })
+          setState({ status: "error", message: body?.error ?? body?.detail ?? "The database could not be read." })
           return
         }
         setState({
@@ -65,7 +68,7 @@ export function useAppSchema(enabled: boolean): AppSchemaState {
         setState({ status: "error", message: "The database could not be read." })
       })
     return () => controller.abort()
-  }, [active, appId])
+  }, [active, appId, getToken])
 
   return state
 }

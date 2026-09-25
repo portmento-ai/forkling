@@ -26,8 +26,9 @@ OAuth or approves access. The Next execution route maps `provider.action` to
 an enabled registry implementation, then invokes its Composio tool with the
 selected connected account.
 
-Configure from `.env.example`. The server-only Bridge reads the Clerk subject,
-finds `user.auth_sub` in PostgreSQL, and uses that database UUID with Composio.
+Configure `NEXT_PUBLIC_DATABASE_BRIDGE_URL` with the public Database Bridge
+origin. The browser sends its Clerk token to Bridge; Bridge validates the token,
+checks app access, and resolves the private database location itself.
 Neither the iframe nor the SDK receives a database URL, Composio API key, user
 UUID, app ID, or access token.
 

@@ -12,7 +12,7 @@ Generated apps may be opened directly, but database and integration features req
 2. The page embeds the app's `liveUrl` in a sandboxed iframe.
 3. The iframe and parent establish a `MessageChannel` using the readiness handshake documented in `/docs/iframe-load-behavior.md`.
 4. The iframe sends capability requests over the transferred port.
-5. Authenticated Next.js route handlers validate access and call database or integration services.
+5. Database calls go directly to Bridge with the user's Clerk token; Bridge validates app access. Integration calls still use authenticated Next.js route handlers.
 
 The handshake is:
 
@@ -30,7 +30,7 @@ Do not send bridge traffic before `connected`. Treat iframe reloads and navigati
 - Verify the message source is the current iframe window and use the observed, expected iframe origin.
 - Keep app IDs, user IDs, database URLs, API tokens, service tokens, and provider credentials in the parent or server.
 - Never expose secrets through iframe URLs, messages, HTML, or `NEXT_PUBLIC_*` variables.
-- Authenticate and authorize inside every server route; do not trust identity or ownership claims supplied by the iframe.
+- Authenticate and authorize at the service handling every request; Bridge validates Clerk tokens and app access for database calls. Do not trust identity or ownership claims supplied by the iframe.
 - Preserve the iframe sandbox and the explicit capability boundary when changing embed behavior.
 - Keep modules under `src/lib/server` server-only.
 
@@ -38,7 +38,8 @@ Do not send bridge traffic before `connected`. Treat iframe reloads and navigati
 
 - `src/app/apps/[appId]/page.tsx` — authenticated app entry point.
 - `src/components/PrototypeAppSandbox.tsx` — active iframe host and bridge implementation.
-- `src/app/bridge/apps/[appId]/` — authenticated database and integration endpoints.
+- `src/app/bridge/apps/[appId]/` — authenticated integration endpoints and transitional database proxy routes.
+- `src/lib/database-bridge.ts` — browser-to-Bridge database client.
 - `src/lib/server/appDatabase.ts` — user and app access resolution.
 - `src/lib/server/sqliteDatabase.ts` and `neonDatabase.ts` — database backends.
 - `src/lib/server/integrations.ts` — integration and Composio operations.

@@ -81,6 +81,14 @@ services:
       AWS_SECRETS_MANAGER_SECRET_ID: ${BRIDGE_SECRET_ID:-dev-web-vibe-bridge}
       NEON_REGION_ID: aws-ap-southeast-2
       SQLITE_MANAGER_ROOT: /data/sqlite
+      BRIDGE_OAUTH_ISSUER_URL: https://dashing-midge-163.clerk.accounts.dev
+      BRIDGE_OAUTH_JWKS_URL: https://dashing-midge-163.clerk.accounts.dev/.well-known/jwks.json
+      BRIDGE_ALLOWED_ORIGINS: http://localhost:3000
+      db_host: postgres
+      db_user: app
+      db_password: app
+      db_port: "5432"
+      db_name: vibesdb
       BRIDGE_HOST: 0.0.0.0
       BRIDGE_PORT: "8010"
     volumes:

@@ -83,3 +83,46 @@ def test_reads_postgres_schema_from_bridge_query(monkeypatch):
         {"name": "id", "type": "text", "notNull": True, "primaryKey": True},
         {"name": "title", "type": "text", "notNull": True, "primaryKey": False},
     ]}]
+
+
+def test_user_token_query_resolves_app_access_in_bridge(tmp_path, monkeypatch):
+    import bridge.main as manager
+
+    app_id = "00000000-0000-4000-8000-000000000001"
+    user_id = "00000000-0000-4000-8000-000000000002"
+    monkeypatch.setattr(manager, "DATABASE_ROOT", tmp_path)
+    monkeypatch.setattr(manager, "authorized_app", lambda requested_app, subject: manager.AppDatabaseContext(
+        dialect="sqlite", user_id=user_id, owned=True
+    ))
+    app.dependency_overrides[manager.authenticated_subject] = lambda: "clerk-user-sub"
+    try:
+        client = TestClient(app)
+        internal = f"/internal/sqlite/v1/apps/{app_id}/users/{user_id}"
+        assert client.post(f"{internal}/database", headers=headers()).status_code == 200
+        response = client.post(
+            f"/internal/postgres/v1/apps/{app_id}/queries",
+            json={"sql": "select 1 as one", "parameters": [], "mode": "read"},
+        )
+        assert response.status_code == 200
+        assert response.json()["rows"] == [{"one": 1}]
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_user_token_schema_reports_preview_authority(monkeypatch):
+    import bridge.main as manager
+
+    monkeypatch.setattr(manager, "authorized_app", lambda requested_app, subject: manager.AppDatabaseContext(
+        dialect="postgres",
+        user_id="00000000-0000-4000-8000-000000000002",
+        owned=False,
+        connection_uri="postgresql://user:secret@ep.example.neon.tech/neondb",
+    ))
+    monkeypatch.setattr(manager, "postgres_schema", lambda uri: [])
+    app.dependency_overrides[manager.authenticated_subject] = lambda: "clerk-user-sub"
+    try:
+        response = TestClient(app).get("/internal/postgres/v1/apps/00000000-0000-4000-8000-000000000001/schema")
+        assert response.status_code == 200
+        assert response.json() == {"tables": [], "dialect": "postgres", "canPreviewRows": False}
+    finally:
+        app.dependency_overrides.clear()

@@ -62,6 +62,29 @@ three JSON Secrets Manager secrets by their fixed names:
 }
 ```
 
+`bridge` also validates browser Clerk tokens and resolves app database access
+from the platform database. Its secret therefore includes:
+
+```json
+{
+  "BRIDGE_API_TOKEN": "...",
+  "NEON_API_KEY": "...",
+  "BRIDGE_OAUTH_ISSUER_URL": "https://your-clerk-domain",
+  "BRIDGE_OAUTH_JWKS_URL": "https://your-clerk-domain/.well-known/jwks.json",
+  "BRIDGE_ALLOWED_ORIGINS": "https://forkling.dev,https://www.forkling.dev",
+  "db_user": "...",
+  "db_password": "...",
+  "db_host": "...",
+  "db_port": "5432",
+  "db_name": "...",
+  "db_sslmode": "require"
+}
+```
+
+Set `NEXT_PUBLIC_DATABASE_BRIDGE_URL=https://connect.forkling.dev` in the
+webapp build environment. This value is only the public Bridge origin; no
+Bridge or database secret is exposed to the browser.
+
 Workspace and MCP receive their PostgreSQL connection settings from their own
 Secrets Manager JSON secrets. The database is hosted in Neon, not this Terraform
 stack. Restart the ECS services after changing those secret values so new tasks

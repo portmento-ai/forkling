@@ -69,6 +69,8 @@ jobs:
     needs: build_and_push
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -78,26 +80,4 @@ jobs:
       - name: Register task definitions and deploy services
         env:
           IMAGE_TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-
-          account_id="$(aws sts get-caller-identity --query Account --output text)"
-          registry="${account_id}.dkr.ecr.${AWS_REGION}.amazonaws.com"
-
-          deploy() {
-            local service="$1"
-            local image="${registry}/stage-web-vibe-${service}:${IMAGE_TAG}"
-            local task_definition="stage-web-vibe-${service}"
-
-            aws ecs describe-task-definition --task-definition "$task_definition" --query taskDefinition > task-definition.json
-            jq --arg image "$image" --arg service "$service" '
-              del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy, .deregisteredAt)
-              | .containerDefinitions |= map(if .name == $service then .image = $image else . end)
-            ' task-definition.json > next-task-definition.json
-            task_definition_arn="$(aws ecs register-task-definition --cli-input-json file://next-task-definition.json --query 'taskDefinition.taskDefinitionArn' --output text)"
-            aws ecs update-service --cluster "$ECS_CLUSTER" --service "$service" --task-definition "$task_definition_arn" --desired-count 1 --force-new-deployment >/dev/null
-          }
-
-          deploy workspace
-          deploy mcp
-          deploy bridge
+        run: bash .github/scripts/deploy-stage-ecs.sh

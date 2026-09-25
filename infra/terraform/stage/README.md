@@ -1,6 +1,6 @@
 # Stage ECS infrastructure
 
-This stack runs Workspace and MCP Fargate services, plus Bridge on a dedicated ECS EC2 host, behind one public ALB:
+This stack provides infrastructure for Workspace and MCP on Fargate, plus Bridge on a dedicated ECS EC2 host, behind one public ALB:
 
 | Service | Responsibility | Exposure |
 | --- | --- | --- |
@@ -12,23 +12,36 @@ This stack runs Workspace and MCP Fargate services, plus Bridge on a dedicated E
 Successful build files are stored in the private, versioned S3 bucket at
 `apps/<app_id>/builds/<revision>/`.
 
-The stack intentionally creates ECS services with a desired count of zero. Push
-container images through the GitHub Actions workflow after `terraform apply`; it
-registers image-pinned task definitions and starts one task for each service.
+Terraform owns the cluster, networking, ALB, storage, IAM, secrets access, and
+image repositories. The **Deploy stage** GitHub Actions workflow owns ECS task
+definitions and services: it registers image-digest-pinned definitions, creates
+missing services, and updates existing ones. The `ecs_handoff.tf` removed blocks
+release previously Terraform-managed ECS services and task definitions from state
+without deleting the running resources.
 
 ## Runtime configuration
 
-Application settings remain outside Terraform. Terraform looks up these two JSON
-Secrets Manager secrets by their fixed names: `stage-web-vibe-workspace` and
-`stage-web-vibe-mcp`.
+Application settings remain outside Terraform. The deployment workflow looks up
+three JSON Secrets Manager secrets by their fixed names:
+`stage-web-vibe-workspace`, `stage-web-vibe-mcp`, and `stage-web-vibe-bridge`.
 
 `workspace` secret keys:
 
 ```json
 {
   "WORKSPACE_API_TOKEN": "...",
+  "WORKSPACE_PUBLIC_BASE_URL": "...",
   "SMOL_TARGET": "cloud",
-  "SMOL_CLOUD_TOKEN": "smk_..."
+  "SMOL_CLOUD_TOKEN": "smk_...",
+  "CLOUDFLARE_ACCOUNT_ID": "...",
+  "CLOUDFLARE_API_TOKEN": "...",
+  "CLOUDFLARE_WORKERS_SUBDOMAIN": "...",
+  "db_user": "...",
+  "db_password": "...",
+  "db_host": "...",
+  "db_port": "5432",
+  "db_name": "...",
+  "db_sslmode": "require"
 }
 ```
 
@@ -40,23 +53,23 @@ Secrets Manager secrets by their fixed names: `stage-web-vibe-workspace` and
   "MCP_OAUTH_ISSUER_URL": "...",
   "MCP_OAUTH_JWKS_URL": "...",
   "MCP_OAUTH_RESOURCE_URL": "https://your-domain/mcp",
-  "MCP_WEBAPP_URL": "https://your-domain",
+  "db_user": "...",
+  "db_password": "...",
+  "db_host": "...",
+  "db_port": "5432",
+  "db_name": "..."
 }
 ```
 
-RDS creates and manages the master password in its own Secrets Manager secret.
-Both ECS containers receive the database username, password, host, and port from
-that secret. RDS rotates it every seven days by default. The service uses normal
-PostgreSQL password authentication; IAM database authentication is not enabled.
-Restart the ECS services after a rotation so newly created database connections
-use the current secret value. The workspace and MCP secrets must use the same API
-token.
+Workspace and MCP receive their PostgreSQL connection settings from their own
+Secrets Manager JSON secrets. The database is hosted in Neon, not this Terraform
+stack. Restart the ECS services after changing those secret values so new tasks
+load them. The workspace and MCP secrets must use the same API token.
 
 ## Apply
 
 ```bash
 cd infra/terraform/stage
-cp terraform.tfvars.example terraform.tfvars
 terraform init
 terraform apply
 ```
@@ -65,8 +78,6 @@ Then run the **Deploy stage** GitHub Actions workflow. The existing GitHub role
 needs ECR push permissions for the three repositories and ECS task-definition
 registration/update permissions for this cluster.
 
-The RDS instance remains publicly accessible temporarily because
-`db_public_cidrs` defaults to `0.0.0.0/0`. Restrict that list before production.
 S3 remains private, encrypted, versioned, and accessible only through task IAM
 roles. Enable CloudTrail S3 data events and CloudWatch alarms before production.
 

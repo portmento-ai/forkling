@@ -53,6 +53,12 @@ resource "aws_instance" "bridge" {
   tags = merge(local.tags, { Name = "${local.name}-bridge" })
 
   depends_on = [aws_iam_role_policy_attachment.bridge_instance_ecs]
+
+  # Roll the host AMI deliberately; a changing SSM recommendation must not
+  # replace the EC2 host and its attached SQLite data volume during apply.
+  lifecycle {
+    ignore_changes = [ami]
+  }
 }
 
 resource "aws_ebs_volume" "bridge_sqlite" {
@@ -109,70 +115,4 @@ resource "aws_lb_listener_rule" "bridge_https" {
   condition {
     path_pattern { values = ["/internal/sqlite", "/internal/sqlite/*", "/internal/postgres", "/internal/postgres/*"] }
   }
-}
-
-resource "aws_ecs_task_definition" "bridge" {
-  family                   = "${local.name}-bridge"
-  requires_compatibilities = ["EC2"]
-  network_mode             = "bridge"
-  cpu                      = 512
-  memory                   = 1024
-  execution_role_arn       = aws_iam_role.execution.arn
-
-  volume {
-    name      = "sqlite"
-    host_path = "/mnt/forkling-sqlite"
-  }
-
-  container_definitions = jsonencode([{
-    name         = "bridge"
-    image        = "${aws_ecr_repository.service["bridge"].repository_url}:bootstrap"
-    essential    = true
-    user         = "10003"
-    stopTimeout  = 60
-    portMappings = [{ containerPort = 8010, hostPort = 8010, protocol = "tcp" }]
-    mountPoints  = [{ sourceVolume = "sqlite", containerPath = "/data/sqlite" }]
-    secrets      = [for key in ["BRIDGE_API_TOKEN", "NEON_API_KEY", "NEON_REGION_ID", "NEON_ORG_ID"] : { name = key, valueFrom = "${data.aws_secretsmanager_secret.bridge_config.arn}:${key}::" }]
-    logConfiguration = {
-      logDriver = "awslogs"
-      options = {
-        awslogs-group         = aws_cloudwatch_log_group.service["bridge"].name
-        awslogs-region        = var.aws_region
-        awslogs-stream-prefix = "ecs"
-      }
-    }
-  }])
-
-  depends_on = [aws_volume_attachment.bridge_sqlite]
-}
-
-resource "aws_ecs_service" "bridge" {
-  name                               = "bridge"
-  cluster                            = aws_ecs_cluster.main.id
-  task_definition                    = aws_ecs_task_definition.bridge.arn
-  desired_count                      = 0
-  launch_type                        = "EC2"
-  deployment_minimum_healthy_percent = 0
-  deployment_maximum_percent         = 100
-
-  load_balancer {
-    target_group_arn = aws_lb_target_group.bridge.arn
-    container_name   = "bridge"
-    container_port   = 8010
-  }
-
-  deployment_circuit_breaker {
-    enable   = true
-    rollback = true
-  }
-
-  lifecycle {
-    ignore_changes = [task_definition, desired_count]
-  }
-
-  depends_on = [
-    aws_volume_attachment.bridge_sqlite,
-    aws_lb_listener_rule.bridge,
-    aws_lb_listener_rule.bridge_https,
-  ]
 }

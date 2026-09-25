@@ -17,7 +17,7 @@ Owner instances start with **no capability grants**. Instance membership does no
 
 Migration 1 creates the schema from scratch. User email and name are required.
 
-Database settings always load from `workspace/.env`: `db_user`, `db_password`, `db_host`, and `db_name` (`vibesdb` locally). `db_port` defaults to `5432`. Environment variables override `.env` values. The service can be launched from either the project root or the `workspace/` directory.
+Database settings always load from `workspace/.env`: `db_user`, `db_password`, `db_host`, and `db_name` (`vibesdb` locally). `db_port` defaults to `5432`. Set `db_sslmode=require` for Neon; leave it unset for local Compose. Environment variables override `.env` values. The service can be launched from either the project root or the `workspace/` directory.
 
 ## Collaborative Neon databases
 

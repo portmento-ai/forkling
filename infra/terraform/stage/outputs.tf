@@ -4,13 +4,6 @@ output "alb_url" {
 output "mcp_url" {
   value = "http://${aws_lb.main.dns_name}/mcp"
 }
-output "rds_endpoint" {
-  value = aws_db_instance.postgres.address
-}
-output "rds_master_secret_arn" {
-  value     = aws_db_instance.postgres.master_user_secret[0].secret_arn
-  sensitive = true
-}
 output "published_builds_bucket" {
   value = aws_s3_bucket.published_builds.bucket
 }

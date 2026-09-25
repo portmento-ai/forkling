@@ -4,7 +4,6 @@ from typing import Literal
 from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 from sqlalchemy import URL
-from sqlalchemy.engine import make_url
 
 from packages.correlation.shared_settings import customise_sources
 
@@ -38,17 +37,16 @@ class Settings(BaseSettings):
     db_host: str = Field(validation_alias="db_host")
     db_port: int = Field(validation_alias="db_port", ge=1, le=65535)
     db_name: str = Field(validation_alias="db_name")
-    database_url_override: SecretStr | None = Field(default=None, validation_alias="DATABASE_URL")
+    db_sslmode: Literal["disable", "allow", "prefer", "require", "verify-ca", "verify-full"] | None = Field(
+        default=None,
+        validation_alias="db_sslmode",
+    )
 
     bridge_url: str | None = Field(default=None, validation_alias="BRIDGE_URL")
     bridge_api_token: SecretStr | None = Field(default=None, validation_alias="BRIDGE_API_TOKEN")
 
     @property
     def database_url(self) -> URL:
-        if self.database_url_override is not None:
-            # The workspace database host is configured independently so local
-            # Compose, ECS, and secret-backed URLs always target the same DB.
-            return make_url(self.database_url_override.get_secret_value()).set(host=self.db_host)
         return URL.create(
             "postgresql+psycopg",
             username=self.db_user,
@@ -56,6 +54,7 @@ class Settings(BaseSettings):
             host=self.db_host,
             port=self.db_port,
             database=self.db_name,
+            query={"sslmode": self.db_sslmode} if self.db_sslmode else None,
         )
     root: Path = Path("/var/lib/platform/projects")
     public_base_url: str = Field(min_length=1)

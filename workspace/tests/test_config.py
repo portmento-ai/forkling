@@ -1,7 +1,9 @@
 from workspace.config import Settings
 
 
-def test_database_settings_from_dotenv(tmp_path):
+def test_database_settings_from_dotenv(tmp_path, monkeypatch):
+    for key in ("db_user", "db_password", "db_host", "db_port", "db_name", "db_sslmode"):
+        monkeypatch.delenv(key, raising=False)
     env = tmp_path / ".env"
     env.write_text(
         "db_user=app\ndb_password=p@ss:/word\ndb_host=localhost\ndb_port=5434\ndb_name=test_app\n"
@@ -19,22 +21,23 @@ def test_database_settings_from_dotenv(tmp_path):
     assert url.database == "test_app"
 
 
-def test_database_url_override_uses_configured_database_host(tmp_path):
+def test_database_sslmode_is_added_to_connection_url(tmp_path, monkeypatch):
+    for key in ("db_user", "db_password", "db_host", "db_port", "db_name", "db_sslmode"):
+        monkeypatch.delenv(key, raising=False)
     env = tmp_path / ".env"
     env.write_text(
-        "db_user=app\ndb_password=password\ndb_host=ep-bold-star-a7rdpg55-pooler.ap-southeast-2.aws.neon.tech\ndb_port=5432\ndb_name=neondb\n"
+        "db_user=app\ndb_password=password\ndb_host=ep-bold-star-a7rdpg55-pooler.ap-southeast-2.aws.neon.tech\ndb_port=5432\ndb_name=neondb\ndb_sslmode=require\n"
     )
     config = Settings(
         _env_file=env,
-        DATABASE_URL="postgresql+psycopg://url_user:url_password@wrong-host:5432/url_db?sslmode=require",
         api_token="test-token-that-is-long-enough",
         public_base_url="https://apps.example.com",
     )
 
     url = config.database_url
-    assert url.username == "url_user"
+    assert url.username == "app"
     assert url.host == "ep-bold-star-a7rdpg55-pooler.ap-southeast-2.aws.neon.tech"
-    assert url.database == "url_db"
+    assert url.database == "neondb"
     assert dict(url.query) == {"sslmode": "require"}
 
 

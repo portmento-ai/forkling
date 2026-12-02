@@ -1,5 +1,7 @@
 # Forkling
 
+![Forkling — white lettering over a grainy sky and forested mountains](docs/forkling-banner.png)
+
 Forkling is the Google Sheets of software development. 
 
 It takes a new perspective on application development using AI, instead of large multi-tenant apps, make apps as shareable

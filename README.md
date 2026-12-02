@@ -7,7 +7,7 @@ Forkling is the Google Sheets of software development.
 It takes a new perspective on application development using AI, instead of large multi-tenant apps, make apps as shareable
 as a Google sheet.
 
-Instead of complicated apps that try to standard the requirements of many users into one, do the unthinkable, take clone of apps. 
+Instead of complicated apps that try to standard the requirements of many users into one, do the unthinkable, take clones of apps. 
 This drastically cuts the burden of data isolation and maximises customisability. 
 
 Auth is centralised at the platform level. The identity of the user then gives each app its own database and integration
@@ -35,7 +35,7 @@ that can automate with AI.
 - Decide if each user gets their own database and what data is shared amongst team members
 - Share and fork.
 
-Data Storage:
+## Data Storage:
 
 Databases are stored by the managed by the bridge. 
 - To achieve a high degree of isolation, each user of the app gets their own DB (sqlLite).

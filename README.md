@@ -35,6 +35,18 @@ that can automate with AI.
 - Decide if each user gets their own database and what data is shared amongst team members
 - Share and fork.
 
+## The Bridge
+
+![Trusted platform Bridge flowchart](docs/assets/trusted-platform-bridge-flowchart.png)
+
+Apps request data and integration actions through Forkling. The trusted platform checks app membership, selects the
+appropriate database, and checks integration approvals. Credentials stay outside generated apps. Users connect accounts
+and approve integration access; administrative users operate and configure the platform.
+
+Here, “Bridge” describes the platform boundary: database access lives in the Bridge service, while integration approvals
+and execution live in the trusted webapp. Administrative users means platform operators, rather than a separate admin
+permissions system. Shared databases are shared by app members; per-user row isolation is not automatically enforced.
+
 ## Data Storage:
 
 Databases are stored by the managed by the bridge. 

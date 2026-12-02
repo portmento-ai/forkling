@@ -28,7 +28,7 @@ class MCPSettings(BaseSettings):
         )
 
     workspace_url: str = Field(validation_alias="MCP_WORKSPACE_URL")
-    webapp_url: str = Field(default="http://localhost:3000", validation_alias="MCP_WEBAPP_URL")
+    webapp_url: str = Field(validation_alias="MCP_WEBAPP_URL", min_length=1)
     workspace_api_token: SecretStr = Field(validation_alias="WORKSPACE_API_TOKEN", min_length=24)
     sqlite_manager_url: str = Field(validation_alias="MCP_SQLITE_MANAGER_URL")
     bridge_api_token: SecretStr = Field(validation_alias="BRIDGE_API_TOKEN", min_length=1)

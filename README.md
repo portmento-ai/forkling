@@ -42,7 +42,9 @@ Databases are stored by the managed by the bridge.
 - The bridge also supports shared Postgres databases (for example for a shared Kanban) 
 
 ## Project Goals
-- A self-hosted postgres engine for  
+- A self-hosted postgres engine 
+- A local sandbox for run anything
+- Support serverside apps.
 
 ## Getting Started
 

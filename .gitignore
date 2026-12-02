@@ -55,3 +55,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 scripts/uat/.tokens.json
+
+# Local development panel (excluded from this repository)
+/dev-panel/

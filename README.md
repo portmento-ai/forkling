@@ -78,7 +78,6 @@ states; check the relevant code when evaluating access enforcement.
 | [`mcp/`](mcp/README.md) | Authenticated MCP gateway for app development tools |
 | [`packages/sdk/`](packages/sdk/README.md) | Client SDK for generated apps |
 | `packages/correlation/` | Shared request correlation utilities |
-| [`dev-panel/`](dev-panel/README.md) | Local Docker Compose log viewer |
 | `infra/` | Deployment infrastructure |
 | `scripts/` | Integration code generation, scenarios, and acceptance tooling |
 | `docs/` | Architecture and operational notes |

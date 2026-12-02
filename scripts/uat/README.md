@@ -16,4 +16,4 @@ Use `--skip-build` when you do not want to invoke the real build and publish pat
 
 The runner covers MCP-owned app creation, file editing, personal and collaborative database operations, catalog search, build/publish, and access-denial checks. It does not create an integration connection: that flow deliberately lives in the authenticated Webapp/Composio OAuth boundary and MCP does not expose a tool that bypasses it.
 
-Every run prints its app IDs and `correlation_id`. It also writes a live report to `scripts/uat/reports/latest.json`. Open **UAT checks** in the local dev panel to see each base-path check pass or fail as it runs, then open its correlated logs when a check needs debugging.
+Every run prints its app IDs and `correlation_id`. It also writes a live report to `scripts/uat/reports/latest.json`. Inspect that report for check results. Use `docker compose logs` and the printed correlation IDs to investigate failures.

@@ -1,31 +1,135 @@
+# Forkling
 
+Forkling is the Google Sheets of software development. 
 
-Forkling is an opensource security focused build and run environment for vibe coded apps.
+It takes a new perspective on application development using AI, instead of large multi-tenant apps, make apps as shareable
+as a Google sheet.
 
-The goal of this project is to allow people to develop vibe coded apps in a business or secure environment.
+Instead of complicated apps that try to standard the requirements of many users into one, do the unthinkable, take clone of apps. 
+This drastically cuts the burden of data isolation and maximises customisability. 
 
-Apps are built and run on a remote machine. All data access to and from apps is control by the security boundary **Bridge**.
+Auth is centralised at the platform level. The identity of the user then gives each app its own database and integration
+access managed by the host platform.
 
-Primary Concepts:
+The app then just becomes a description that can be run and used by anyone. 
 
-- Apps do not store their own **data**. Data access is controlled by the bridge. 
-- All **integrations** access is controlled by the bridge.
-- App builds are run in a microVM. 
+In this method, the distribution model goes from broadcast to peer-to-peer. We think too many AI app builders imagine
+non-tech people becoming software distributors. The future software development will be way more grassroots, divergent
+and shareable. 
 
-The project believes that apps need two things primary things to be useful in a business context:
+We think apps should be shared not deployed. 
 
-- Data storage
-- Business data access
+## A business example:
 
-However they should not be assigned arbitrary ongoing access to these. In context of vibe coded applications, especially
-by non-developers, the app should not be relied on to implement these correctly.
+In a business context, if an app is used by a teammate, they don't need to worry about putting their credentials into 
+yet another app or hope the data is stored safely. 
 
-Monorepo:
+Contrast this with a user deploying a vercel app using firbase. This is not accessible to ordinary people in the business
+that can automate with AI. 
 
-| Service   | Purpose                                                | 
-|-----------|--------------------------------------------------------|
-| bridge    | a backend service managing data and integration access | 
-| webapp    | control panel apps                                     | 
-| worksapce | a server to build apps on and publish to cloud         | 
-| mcp       | an MCP server                                          |
+## Workflow
 
+- Build your app using your agent harness
+- Decide if each user gets their own database and what data is shared amongst team members
+- Share and fork.
+
+Data Storage:
+
+Databases are stored by the managed by the bridge. 
+- To achieve a high degree of isolation, each user of the app gets their own DB (sqlLite).
+- The bridge also supports shared Postgres databases (for example for a shared Kanban) 
+
+## Project Goals
+- A self-hosted postgres engine for  
+
+## Getting Started
+
+1. An MCP client creates and edits a Vite project through the Workspace service.
+2. Workspace builds the project in a disposable microVM and publishes the result. Deployment destinations include
+   Cloudflare Workers, S3, and local storage.
+3. The Next.js webapp loads the published app in a sandboxed iframe.
+4. The app uses `@forkling/sdk` to request database queries and integration actions over a `MessagePort`. Trusted host
+   services resolve the user, app, database, and approved integration connection.
+
+Apps that use Forkling databases or integrations currently need to run inside the webapp. Opening a published app URL
+directly does not establish the SDK bridge.
+
+## Project status
+
+Forkling is under active development. The security boundary is a core design goal; this README is not a guarantee that
+arbitrary generated code is safe to run. Build isolation, browser sandboxing, and backend authorization are separate
+boundaries that need to be evaluated together for a deployment.
+
+Local setup currently requires external service configuration. The checked-in Compose file is tied to a development
+deployment and is not a turnkey self-hosting configuration. Some service documentation describes earlier implementation
+states; check the relevant code when evaluating access enforcement.
+
+## Repository map
+
+| Directory | Purpose |
+| --- | --- |
+| [`workspace/`](workspace/README.md) | Project files, builds, versions, and publishing |
+| [`webapp/`](webapp/README.md) | Next.js host, sandboxed app runtime, sharing, and permission UI |
+| [`bridge/`](bridge/README.md) | Database provisioning and query access |
+| [`mcp/`](mcp/README.md) | Authenticated MCP gateway for app development tools |
+| [`packages/sdk/`](packages/sdk/README.md) | Client SDK for generated apps |
+| `packages/correlation/` | Shared request correlation utilities |
+| [`dev-panel/`](dev-panel/README.md) | Local Docker Compose log viewer |
+| `infra/` | Deployment infrastructure |
+| `scripts/` | Integration code generation, scenarios, and acceptance tooling |
+| `docs/` | Architecture and operational notes |
+
+## Development setup
+
+You will need Docker with Compose, Python environments for the backend services, and Node.js 22.22.3 or newer for the
+webapp. Use the Python requirements files in each service directory.
+
+Before starting services:
+
+1. Configure PostgreSQL and apply the Workspace database migrations as described in the [Workspace
+   guide](workspace/README.md).
+2. Configure your identity provider (the webapp uses Clerk), matching OIDC issuer/JWKS settings, and the shared
+   Workspace and Bridge service tokens. See the [MCP](mcp/README.md), [Bridge](bridge/README.md), and
+   [webapp](webapp/README.md) guides.
+3. Configure the build runner and publishing destination. Smol Cloud builds require a cloud token; Cloudflare and S3
+   publishing require their respective credentials. Collaborative databases additionally require Neon configuration;
+   integrations use Composio.
+4. Review `docker-compose.yml` and replace its development-specific AWS profile, Secrets Manager references, bucket,
+   Cloudflare account, and identity-provider URLs with your own settings. Compose currently loads service configuration
+   from AWS Secrets Manager and mounts the host's AWS credential directory read-only.
+
+Once configured, start the backend services from the repository root:
+
+```bash
+docker compose up --build
+```
+
+Run the webapp separately, with its environment configured:
+
+```bash
+cd webapp
+npm ci
+npm run dev
+```
+
+| Service | Default local address with Compose |
+| --- | --- |
+| Webapp | `http://localhost:3000` |
+| MCP | `http://localhost:8001/mcp` |
+| Workspace | `http://localhost:8004` |
+| Bridge | `http://localhost:8010` |
+
+The standalone Workspace instructions use port 8000 instead of Compose's 8004. Match your service URLs to the way you
+start the stack.
+
+## Contributing
+
+The project is early stages but if you're interested in this vision please reach out to me on linkedin https://www.linkedin.com/in/ashman-kumar/
+
+Bug reports and focused improvements are welcome. Include reproduction steps and the affected service when reporting a
+bug. For code changes, describe the resulting behavior, any configuration or migration requirements, and the checks you
+ran. Keep credentials and private user data out of issues and patches.
+
+## License
+
+Forkling is licensed under the [Apache License 2.0](LICENSE).

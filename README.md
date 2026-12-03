@@ -21,6 +21,14 @@ and shareable.
 
 We think apps should be shared not deployed. 
 
+## Workflow
+
+- Build your app using your agent harness
+- Decide if each user gets their own database and what data is shared amongst team members
+- Share and fork.
+
+![Trusted platform Bridge flowchart](docs/assets/trusted-platform-bridge-flowchart.png)
+
 ## A business example:
 
 In a business context, if an app is used by a teammate, they don't need to worry about putting their credentials into 
@@ -29,15 +37,7 @@ yet another app or hope the data is stored safely.
 Contrast this with a user deploying a vercel app using firbase. This is not accessible to ordinary people in the business
 that can automate with AI. 
 
-## Workflow
-
-- Build your app using your agent harness
-- Decide if each user gets their own database and what data is shared amongst team members
-- Share and fork.
-
 ## The Bridge
-
-![Trusted platform Bridge flowchart](docs/assets/trusted-platform-bridge-flowchart.png)
 
 Apps request data and integration actions through Forkling. The trusted platform checks app membership, selects the
 appropriate database, and checks integration approvals. Credentials stay outside generated apps. Users connect accounts
